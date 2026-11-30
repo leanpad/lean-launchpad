@@ -1,4 +1,8 @@
-# Lean Launchpad
+<p align="center">
+  <img src=".github/banner.png" alt="leanpad: token launchpad on Solana, with the curve written and proven in Lean 4" width="100%">
+</p>
+
+# leanpad
 
 A pump.fun-style token launchpad on Solana whose on-chain program is written in **Lean 4** and
 compiled to sBPF v3 by [lean-svm](https://github.com/aeyakovenko/lean-svm).
