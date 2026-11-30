@@ -57,6 +57,32 @@ make            # lake build (checks every proof) + build/launchpad.so (prints i
 make proofs     # what each theorem rests on
 ```
 
+## Check the deployed program
+
+The build is reproducible: `make` from a fresh clone gives `build/launchpad.so`, 11,256 bytes, SHA-256
+`3b486d6e570bd277c3d7de2edbf2073667c441d2fb87d8b918d34575d7ad504f`, on macOS and in the Linux image below.
+Mainnet runs it at **`ajnujADvGURve1Vo1uJLcE2X6YLi49aYRJpdrXwpi3D`**.
+
+```sh
+make onchain    # builds (checking every proof), dumps the mainnet program, compares byte for byte
+```
+
+The same check, the way Solscan and the Solana Explorer show a "verified" mark:
+[solana-verify](https://github.com/Ellipsis-Labs/solana-verifiable-build) builds the program from this
+repository in a Docker image and compares it with the chain. It drives every build through
+`cargo build-sbf`, so `verify/` gives it a name for the program and an image in which that command is
+`make`, with Lean's official toolchain (`verify/Dockerfile`, published by
+`.github/workflows/verify-image.yml`; adapted from [Lean AMM](https://github.com/MidTermDev/lean-amm)):
+
+```sh
+solana-verify verify-from-repo --program-id ajnujADvGURve1Vo1uJLcE2X6YLi49aYRJpdrXwpi3D \
+  https://github.com/leanpad/lean-launchpad --library-name launchpad --workspace-path verify --arch v3 \
+  --base-image ghcr.io/leanpad/lean-launchpad-verify@IMAGE_DIGEST
+```
+
+solana-verify's hash (it ignores trailing zero bytes) of both the build and the mainnet program:
+`63beb74a2aa148784c01f853b6a8ba2fb44758581800b85d94110dd122cafe21`.
+
 ## Run the tests
 
 Needs Rust (stable).
