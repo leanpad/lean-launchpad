@@ -46,3 +46,13 @@ export function ago(unix: number): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
 }
+
+const SUB = "₀₁₂₃₄₅₆₇₈₉";
+/** A small price the way trading apps write it: 0.0000000284 → "0.0₇284" (seven zeros after the point). */
+export function tinyPrice(x: number, sig = 3): string {
+  if (!isFinite(x) || x <= 0) return "0";
+  if (x >= 0.001) return x.toPrecision(sig);
+  const zeros = Math.floor(-Math.log10(x)); // e.g. 2.84e-8 → 7 zeros after "0."
+  const digits = Math.round(x * 10 ** (zeros + sig)).toString().slice(0, sig);
+  return `0.0${String(zeros).split("").map((d) => SUB[+d]).join("")}${digits}`;
+}

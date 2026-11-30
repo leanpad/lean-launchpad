@@ -85,10 +85,16 @@ export async function sendAndConfirm(c: Connection, wire: Parameters<Rpc<SolanaR
   }
 }
 
-export async function sendInstructions(c: Connection, feePayer: TransactionSigner, instructions: Instruction[], opts: { microLamportsPerCu?: bigint } = {}) {
+export async function sendInstructions(
+  c: Connection,
+  feePayer: TransactionSigner,
+  instructions: Instruction[],
+  opts: { microLamportsPerCu?: bigint; onSigned?: (signature: string) => void } = {},
+) {
   const { message, unitsConsumed, size } = await buildMessage(c, feePayer, instructions, opts);
   const tx = await signTransactionMessageWithSigners(message);
   const signature = getSignatureFromTransaction(tx);
+  opts.onSigned?.(signature); // signed by the wallet; confirmation follows
   await sendAndConfirm(c, getBase64EncodedWireTransaction(tx), signature, message.lifetimeConstraint.lastValidBlockHeight);
   return { signature, unitsConsumed, size };
 }

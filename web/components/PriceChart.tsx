@@ -31,17 +31,17 @@ export function PriceChart({ trades }: { trades: Trade[] }) {
     if (!box.current) return;
     const c = createChart(box.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#9096a3", attributionLogo: false },
-      grid: { vertLines: { color: "#1d2027" }, horzLines: { color: "#1d2027" } },
-      rightPriceScale: { borderColor: "#262931" },
-      timeScale: { borderColor: "#262931", timeVisible: true, secondsVisible: false },
-      crosshair: { mode: 0 },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "rgba(245,245,245,0.42)", fontFamily: "var(--font-geist-sans), system-ui, sans-serif", attributionLogo: false },
+      grid: { vertLines: { color: "rgba(255,255,255,0.035)" }, horzLines: { color: "rgba(255,255,255,0.035)" } },
+      rightPriceScale: { borderColor: "rgba(255,255,255,0.08)" },
+      timeScale: { borderColor: "rgba(255,255,255,0.08)", timeVisible: true, secondsVisible: false },
+      crosshair: { mode: 0, vertLine: { color: "rgba(143,182,255,0.35)", labelBackgroundColor: "#2563ff" }, horzLine: { color: "rgba(143,182,255,0.35)", labelBackgroundColor: "#2563ff" } },
       // on phones a vertical swipe over the chart scrolls the page; horizontal drags pan the chart
       handleScroll: { vertTouchDrag: false },
     });
     candles.current = c.addSeries(CandlestickSeries, {
-      upColor: "#7cf3a0", downColor: "#ff6b6b", borderVisible: false,
-      wickUpColor: "#7cf3a0", wickDownColor: "#ff6b6b",
+      upColor: "#3ed69c", downColor: "#ff5f6d", borderVisible: false,
+      wickUpColor: "#3ed69c", wickDownColor: "#ff5f6d",
       priceFormat: { type: "custom", formatter: fmt, minMove: 0.0001 },
     });
     volume.current = c.addSeries(HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, color: "#3a3f4b", lastValueVisible: false, priceLineVisible: false });
@@ -61,7 +61,7 @@ export function PriceChart({ trades }: { trades: Trade[] }) {
     if (!candles.current || !volume.current) return;
     candles.current.setData(data.map((k) => ({ time: k.time as UTCTimestamp, open: k.open, high: k.high, low: k.low, close: k.close })));
     volume.current.setData(data.map((k) => ({
-      time: k.time as UTCTimestamp, value: k.volume, color: k.close >= k.open ? "#7cf3a055" : "#ff6b6b55",
+      time: k.time as UTCTimestamp, value: k.volume, color: k.close >= k.open ? "rgba(62,214,156,0.28)" : "rgba(255,95,109,0.28)",
     })));
     // like trading sites: never stretch a few candles across the whole width
     const n = data.length;
@@ -69,7 +69,7 @@ export function PriceChart({ trades }: { trades: Trade[] }) {
   }, [data]);
 
   return (
-    <div className="panel chart">
+    <div className="surface chart rise" style={{ "--i": 1 } as React.CSSProperties}>
       <div className="row chart-head">
         <span className="dim">Market cap (SOL)</span>
         <div className="row" style={{ marginLeft: "auto", gap: 4 }}>

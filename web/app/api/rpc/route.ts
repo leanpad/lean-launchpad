@@ -28,7 +28,11 @@ const ALLOWED = new Set([
   "getSignaturesForAddress",
   "getTransaction",
 ]);
-const PER_MINUTE = 600; // a token page's first chart load is ~200 calls
+// Counted per IP, and only for calls that reach Helius (cached answers are free). A token page's first
+// chart load is ~125 calls; signing and sending have their own budget so reads can never block a trade.
+const PER_MINUTE = 1200;
+const SEND_PER_MINUTE = 120;
+const SEND_METHODS = new Set(["sendTransaction", "simulateTransaction", "getLatestBlockhash", "getSignatureStatuses"]);
 const CACHE_MS = 5000;
 const cache = new Map<string, { at: number; body: string }>();
 const txCache = new Map<string, string>();
@@ -70,7 +74,6 @@ export async function POST(req: Request) {
   if (!upstream || PROGRAM_BYTES.length !== 32) return refuse(null, "RPC not configured", 500);
   if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return refuse(null, "JSON only", 415);
   if (!sameSite(req)) return refuse(null, "cross-site requests are not allowed", 403);
-  if (!allow(req, PER_MINUTE, "rpc")) return refuse(null, "rate limited", 429);
   const text = await req.text();
   if (text.length > 16 * 1024) return refuse(null, "request too large", 413);
   let call: Call;
@@ -109,12 +112,17 @@ export async function POST(req: Request) {
     if (hit && Date.now() - hit.at < CACHE_MS) return cachedReply(hit.body, call.id);
   }
 
-  const res = await fetch(upstream, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: call.id, method: call.method, params: p }),
-    cache: "no-store",
-  });
+  const sending = SEND_METHODS.has(call.method);
+  if (!allow(req, sending ? SEND_PER_MINUTE : PER_MINUTE, sending ? "rpc-send" : "rpc")) return refuse(call.id, "rate limited", 429);
+
+  // Helius rate-limits bursts (HTTP 429): retry here, a few times with short pauses, so browsers rarely see it
+  const payload = JSON.stringify({ jsonrpc: "2.0", id: call.id, method: call.method, params: p });
+  let res = await upstreamFetch(upstream, payload);
+  for (const wait of [250, 700, 1500]) {
+    if (res.status !== 429) break;
+    await new Promise((r) => setTimeout(r, wait + Math.random() * 150));
+    res = await upstreamFetch(upstream, payload);
+  }
   const body = await res.text();
   // only this program's transactions are kept, and only successful answers
   if (isTx && res.ok && body.length < 256 * 1024 && body.includes(PROGRAM_ID) && isResult(body)) {
@@ -131,6 +139,10 @@ export async function POST(req: Request) {
     if (cache.size > 500) cache.delete(cache.keys().next().value!);
   }
   return new NextResponse(body, { status: res.status, headers: { "content-type": "application/json" } });
+}
+
+function upstreamFetch(url: string, body: string) {
+  return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, cache: "no-store" });
 }
 
 function cachedReply(body: string, id: unknown) {

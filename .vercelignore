@@ -5,7 +5,8 @@
 **/*keypair*.json
 keys/
 tools/
-vendor/
+/vendor/
+brand/
 build/
 target/
 .lake/

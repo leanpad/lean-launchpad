@@ -11,7 +11,10 @@ keys/
 *.json.key
 *keypair*.json
 id.json
+# local checkouts at the root, and the loader from the private motion study (shipped to Vercel, not to GitHub)
 vendor/
+# logo and brand design work stays local
+brand/
 tools/
 web/tsconfig.tsbuildinfo
 .claude/
