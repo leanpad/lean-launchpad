@@ -135,15 +135,23 @@ console; fund it with `solana transfer`). It never loads in a production build.
 
 ### Deploy on Vercel
 
-Import the repo, set **Root Directory** to `web` (the `client` workspace is resolved from the repo root),
-and set the environment variables of `web/.env.example`: `HELIUS_RPC_URL`, `PINATA_JWT`, `PINATA_GATEWAY`,
-`NEXT_PUBLIC_PROGRAM_ID`, `NEXT_PUBLIC_CLUSTER`. Never prefix the Helius URL or the Pinata JWT with
-`NEXT_PUBLIC_`.
+Deployed from the command line (no GitHub integration, so nothing is posted to the repo). Once:
 
-## Credits
+```sh
+vercel link --project lean-launchpad          # a project with Root Directory "web", framework Next.js
+printf '%s' "<value>" | vercel env add HELIUS_RPC_URL production   # and PINATA_JWT, NEXT_PUBLIC_PINATA_GATEWAY,
+                                                                    # NEXT_PUBLIC_PROGRAM_ID, NEXT_PUBLIC_CLUSTER
+```
 
-Built on lean-svm by Anatoly Yakovenko (`Examples/BondingCurve.lean`), with account checks and proof
-helpers following [Lean AMM](https://github.com/MidTermDev/lean-amm) (MidTermDev). Both Apache-2.0.
+Then, from the repo root, after committing and pushing (the live site should match the public repo):
+
+```sh
+vercel deploy --prod
+```
+
+`.vercelignore` keeps secrets and local tools out of the upload. Never prefix the Helius URL or the Pinata
+JWT with `NEXT_PUBLIC_`. `patch-package` is a dependency of `web` because Vercel installs only that
+workspace.
 
 ## Security notes
 
