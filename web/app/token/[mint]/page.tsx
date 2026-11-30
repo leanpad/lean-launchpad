@@ -17,6 +17,7 @@ import { WithMaybeSigner } from "@/components/WithSigner";
 import { connection } from "@/lib/chain";
 import { PROGRAM_ID, explorerAddress } from "@/lib/config";
 import { ago, tinyPrice, tokens } from "@/lib/format";
+import { useCurrency, usdCompact, type Currency } from "@/lib/currency";
 
 // the chart library draws on a canvas: browser only
 const PriceChart = dynamic(() => import("@/components/PriceChart").then((m) => m.PriceChart), {
@@ -48,9 +49,9 @@ function useTrades(curve: Curve | null | undefined): Trade[] | null {
   return trades;
 }
 
-function price(c: Curve): string {
-  const lamportsPerToken = spotPrice(c);
-  return `${tinyPrice(lamportsPerToken / 1e9)} SOL`;
+function price(c: Curve, shown: Currency, usd?: number): string {
+  const solPerToken = spotPrice(c) / 1e9;
+  return shown === "USD" && usd ? `$${tinyPrice(solPerToken * usd)}` : `${tinyPrice(solPerToken)} SOL`;
 }
 
 const SELL_OUT_SOL = 85.0; // real SOL in the curve when the cap is sold (Launchpad/Math.lean numbers)
@@ -63,6 +64,7 @@ export default function TokenPage() {
   const [accounts, setAccounts] = useState<CurveAccounts>();
   const off = useOffChain(meta?.uri, curve);
   const trades = useTrades(curve);
+  const { shown, usd } = useCurrency();
   // right after a launch the create page leaves the cropped image here, until the IPFS copy loads
   const [localImg, setLocalImg] = useState<string>();
   useEffect(() => { try { setLocalImg(sessionStorage.getItem(`ll:img:${mintStr}`) ?? undefined); } catch { /* none */ } }, [mintStr]);
@@ -135,7 +137,7 @@ export default function TokenPage() {
         </div>
         <div className="tk-mcap">
           <span className="faint small">Market cap</span>
-          <b className="num">{mcap.toFixed(2)} <span>SOL</span></b>
+          <b className="num">{shown === "USD" && usd ? usdCompact(mcap * usd) : <>{mcap.toFixed(2)} <span>SOL</span></>}</b>
           <span className={`delta ${change >= 0 ? "up" : "down"}`}>{change >= 0 ? "+" : ""}{(change * 100).toFixed(2)}% since launch</span>
         </div>
       </header>
@@ -151,7 +153,7 @@ export default function TokenPage() {
               <div><dt>Mint</dt><dd><CopyChip value={curve.mint} /></dd></div>
               <div><dt>Curve</dt><dd><CopyChip value={curve.address} /></dd></div>
               <div><dt>Supply</dt><dd className="num">{tokens(TOTAL)} fixed</dd></div>
-              <div><dt>Price</dt><dd className="num">{price(curve)}</dd></div>
+              <div><dt>Price</dt><dd className="num">{price(curve, shown, usd)}</dd></div>
             </dl>
           </section>
         </div>
