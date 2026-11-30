@@ -77,7 +77,7 @@ repository in a Docker image and compares it with the chain. It drives every bui
 ```sh
 solana-verify verify-from-repo --program-id ajnujADvGURve1Vo1uJLcE2X6YLi49aYRJpdrXwpi3D \
   https://github.com/leanpad/lean-launchpad --library-name launchpad --workspace-path verify --arch v3 \
-  --base-image ghcr.io/leanpad/lean-launchpad-verify@IMAGE_DIGEST
+  --base-image ghcr.io/leanpad/lean-launchpad-verify@sha256:1f585b8e11419e86b4e084a13fcf797fcd13c211df58af909f88242aa2d3399d
 ```
 
 solana-verify's hash (it ignores trailing zero bytes) of both the build and the mainnet program:
