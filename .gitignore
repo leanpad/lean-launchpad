@@ -1,0 +1,17 @@
+.lake/
+build/
+target/
+node_modules/
+.next/
+.vercel/
+.env*
+!.env.example
+# keypairs never go in the repo
+keys/
+*.json.key
+*keypair*.json
+id.json
+vendor/
+tools/
+web/tsconfig.tsbuildinfo
+.claude/

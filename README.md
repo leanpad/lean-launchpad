@@ -1,0 +1,166 @@
+# Lean Launchpad
+
+A pump.fun-style token launchpad on Solana whose on-chain program is written in **Lean 4** and
+compiled to sBPF v3 by [lean-svm](https://github.com/aeyakovenko/lean-svm).
+
+> **Unaudited.** New code, tested in Agave's runtime (LiteSVM) but not audited. lean-svm itself is
+> marked "educational and research purposes only". Use only what you can afford to lose.
+
+## What it does
+
+- Anyone launches a Token-2022 token (name, symbol, image via the metadata extension, no Metaplex).
+- **Fixed supply:** 1,000,000,000 tokens (6 decimals), all minted at launch into a vault owned by the
+  curve's PDA; the mint authority is then removed. Nobody can ever mint more.
+- **The creator keeps no power:** `init` refuses any mint with a mint, freeze, metadata or
+  metadata-pointer authority, or any extension other than the metadata pointer and the metadata.
+  No admin, no fee, no withdrawal: the curve's SOL leaves only to pay sellers.
+- **pump.fun's curve:** virtual reserves of 30 SOL and 1,073,000,000 tokens; 793,100,000 tokens are sold
+  at most (about 85 SOL raised); the last buy is clamped to what is left. The remaining 206,900,000 stay
+  in the vault.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `Launchpad/Program.lean` | the program: `init`, `buy`, `sell` (account layout and instruction formats in its header) |
+| `Launchpad/Math.lean` | the curve's formulas and their proofs on unbounded numbers |
+| `Launchpad/Verify.lean` | proofs that the program's own `buyStep`/`sellStep` compute those formulas |
+| `scripts/Axioms.lean` | prints what each theorem rests on |
+| `tests/` | LiteSVM tests (Rust) |
+| `client/` | TypeScript client (@solana/kit): launch, buy, sell, list, quotes; `client/scripts/e2e.ts` |
+| `scripts/deploy.sh` | deploy with Solana CLI 4.x |
+
+## What is proven (Lean's kernel, no `sorry`)
+
+- `Math.buy_keeps_inv`, `Math.sell_keeps_inv`: every buy and sell keeps the invariant: no more than
+  the cap sold, and the product of the virtual reserves never below where it started.
+- `Math.sell_payable`: under that invariant, selling any tokens that were bought pays **no more than the
+  real SOL the curve holds**. So the SOL in the curve always covers selling back every token in circulation.
+- `Verify.buyStep_ok`, `Verify.sellStep_ok`: the functions the program actually runs (in lean-svm's
+  `SolanaM`, with 64-bit words and 128-bit multiply-divide) return exactly those formulas whenever they
+  succeed; `Verify.buy_keeps_inv` and `Verify.sell_keeps_inv` combine the two.
+
+**Not proven, and tested instead:** the account checks, the token and system program calls, and
+lean-svm's compilation to sBPF. They rest on lean-svm's `bv_decide` lemmas for its 128-bit math
+(`make proofs` lists them).
+
+## Build the program
+
+Needs [elan](https://github.com/leanprover/elan) (Lean 4.36 is picked from `lean-toolchain`).
+
+```sh
+make            # lake build (checks every proof) + build/launchpad.so (prints its SHA-256)
+make proofs     # what each theorem rests on
+```
+
+## Run the tests
+
+Needs Rust (stable).
+
+```sh
+make test       # 48 checks in LiteSVM: launch, buy, sell, round trips, sell-out, attacks, random run
+```
+
+## Solana CLI
+
+sBPF v3 needs Solana CLI 4.x. To keep it apart from any global install, put it in `tools/` (git-ignored):
+
+```sh
+mkdir -p tools && cd tools
+curl -sSfL -o agave.tar.bz2 https://github.com/anza-xyz/agave/releases/download/v4.4.2/solana-release-aarch64-apple-darwin.tar.bz2
+tar xjf agave.tar.bz2 && mv solana-release agave-4.4.2 && rm agave.tar.bz2   # use the x86_64-unknown-linux-gnu asset on Linux
+```
+
+## Keypairs
+
+Keypairs live **outside the repo**, in `~/.config/lean-launchpad/` (mode 600):
+
+```sh
+tools/agave-4.4.2/bin/solana-keygen new --no-bip39-passphrase --silent -o ~/.config/lean-launchpad/devnet-deployer.json
+tools/agave-4.4.2/bin/solana-keygen new --no-bip39-passphrase --silent -o ~/.config/lean-launchpad/devnet-program.json
+```
+
+## Run the client end to end
+
+On a local validator (free, nothing to fund):
+
+```sh
+tools/agave-4.4.2/bin/solana-test-validator --reset --ledger tools/ledger \
+  --bpf-program $(tools/agave-4.4.2/bin/solana-keygen pubkey ~/.config/lean-launchpad/devnet-program.json) build/launchpad.so
+tools/agave-4.4.2/bin/solana airdrop 50 $(tools/agave-4.4.2/bin/solana-keygen pubkey ~/.config/lean-launchpad/devnet-deployer.json) -u localhost
+cd client && npm ci
+RPC_URL=http://127.0.0.1:8899 EXPLORER_CLUSTER=local \
+  PROGRAM_ID=<program address> KEYPAIR=~/.config/lean-launchpad/devnet-deployer.json npm run e2e
+npm test   # the quotes against the numbers the program produced in LiteSVM
+```
+
+## Deploy
+
+```sh
+CLUSTER=devnet DEPLOYER=~/.config/lean-launchpad/devnet-deployer.json \
+  PROGRAM_KEYPAIR=~/.config/lean-launchpad/devnet-program.json scripts/deploy.sh
+```
+
+The deployer pays the rent and becomes the upgrade authority. Rent is `solana rent <bytes>`: on mainnet
+(5,080 lamports per byte at the time of writing) the 11,256-byte program costs about **0.058 SOL**,
+reclaimable with `solana program close` while the program is upgradeable. The upload buffer needs the
+same again for the length of the deploy; it is refunded when the deploy completes.
+
+Then run the end to end against it: `RPC_URL=https://api.devnet.solana.com PROGRAM_ID=<program address> KEYPAIR=… npm run e2e` (in `client/`). The client confirms over HTTP only (no websockets) and retries rate-limited requests.
+
+## Run the app
+
+`web/` is a Next.js 16 app: **Home** (launches, newest first), **Create** (name, symbol, description,
+image, optional first buy, all in one transaction) and **Token** (price, market cap, SOL in the curve,
+progress, buy/sell). Wallets: any Wallet Standard wallet (Phantom, Solflare, Backpack…); on Android,
+Mobile Wallet Adapter opens the installed wallet app; on iOS outside a wallet, the page offers to open
+itself in Phantom or Solflare.
+
+There is no database or indexer. Two kinds of small server routes keep the keys off the browser:
+`/api/rpc` forwards only the RPC methods the app needs to Helius (and `getProgramAccounts` only for this
+program, cached 5 s); `/api/upload/image` and `/api/upload/metadata` pin to IPFS through Pinata (images
+up to 1 MB, checked by content; a best-effort per-IP limit of 10 a minute). The browser confirms
+transactions over HTTP only, so no websocket is needed.
+
+```sh
+npm install                      # at the repo root (npm workspaces: client, web)
+cp web/.env.example web/.env.local   # then fill in HELIUS_RPC_URL and PINATA_JWT
+npm run dev -w web               # http://localhost:3000
+npm run build -w web
+```
+
+For tests without a wallet extension, `NEXT_PUBLIC_TEST_WALLET=1 npm run dev -w web` adds a **devnet-only,
+development-only** test wallet with a throwaway keypair kept in the browser (its address is logged to the
+console; fund it with `solana transfer`). It never loads in a production build.
+
+### Deploy on Vercel
+
+Import the repo, set **Root Directory** to `web` (the `client` workspace is resolved from the repo root),
+and set the environment variables of `web/.env.example`: `HELIUS_RPC_URL`, `PINATA_JWT`, `PINATA_GATEWAY`,
+`NEXT_PUBLIC_PROGRAM_ID`, `NEXT_PUBLIC_CLUSTER`. Never prefix the Helius URL or the Pinata JWT with
+`NEXT_PUBLIC_`.
+
+## Credits
+
+Built on lean-svm by Anatoly Yakovenko (`Examples/BondingCurve.lean`), with account checks and proof
+helpers following [Lean AMM](https://github.com/MidTermDev/lean-amm) (MidTermDev). Both Apache-2.0.
+
+## Security notes
+
+An independent review (program, proofs, client, web app) found no way to take SOL or tokens from a
+curve, keep creator powers, or break solvency. What remains, by design or for you to decide:
+
+- **Upgrade authority.** While the program is upgradeable, its upgrade key could replace it (curves and
+  vaults included). The site's footer shows the live status. Make it immutable once mainnet testing
+  is done: `solana program set-upgrade-authority <PROGRAM> --final` (irreversible).
+- **RPC proxy.** Same-site browsers only (JSON content type, Origin and Sec-Fetch-Site checked), a method
+  allowlist, transactions only of this program, a per-IP limit per instance. A script that forges headers
+  can still use it within those limits: add a rate-limit rule in Vercel's firewall and a usage alert in Helius.
+- **Uploads.** Same-site only, 6 a minute per IP, images checked by content. Scope the Pinata key to
+  pinning only.
+- **Metadata.** Only IPFS content is shown (immutable, fetched from your gateway), so a token cannot track
+  visitors or change its description after launch. The CSP enforces it in the browser too.
+- **Chart.** Built from the last 300 transactions that mention a curve; only this program's buy and sell
+  instructions count. Someone could crowd that window with spam transactions (display only).
+- **Dust.** A remainder too small to be worth one lamport (under ~0.036 tokens) cannot be sold.
+- **Launches made outside the app** with a non-canonical PDA bump are hidden (the app could not trade them).

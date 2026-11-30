@@ -1,0 +1,11 @@
+name = "lean-launchpad"
+version = "0.1.0"
+defaultTargets = ["Launchpad"]
+
+[[require]]
+name = "lean-svm"
+git = "https://github.com/aeyakovenko/lean-svm"
+rev = "1f8b0572a391a258e5c419b3c0f0830b5006d39e"
+
+[[lean_lib]]
+name = "Launchpad"

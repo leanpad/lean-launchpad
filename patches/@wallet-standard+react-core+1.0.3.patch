@@ -1,0 +1,44 @@
+diff --git a/node_modules/@wallet-standard/react-core/lib/cjs/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js b/node_modules/@wallet-standard/react-core/lib/cjs/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js
+index adef68f..9f11134 100644
+--- a/node_modules/@wallet-standard/react-core/lib/cjs/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js
++++ b/node_modules/@wallet-standard/react-core/lib/cjs/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js
+@@ -54,7 +54,7 @@ function useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT() {
+                     return;
+                 }
+                 walletsToChangeListenerDisposeFn.delete(wallet);
+-                dispose();
++                if (typeof dispose === "function") dispose();
+             });
+             onStoreChange();
+         });
+@@ -62,7 +62,7 @@ function useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT() {
+         return () => {
+             disposeRegisterListener();
+             disposeUnregisterListener();
+-            walletsToChangeListenerDisposeFn.forEach((d) => d());
++            walletsToChangeListenerDisposeFn.forEach((d) => { if (typeof d === "function") d(); }); // some wallets do not return a dispose function
+             walletsToChangeListenerDisposeFn.clear();
+         };
+     }, [get, on]);
+diff --git a/node_modules/@wallet-standard/react-core/lib/esm/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js b/node_modules/@wallet-standard/react-core/lib/esm/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js
+index 79dc0b7..9cecb5d 100644
+--- a/node_modules/@wallet-standard/react-core/lib/esm/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js
++++ b/node_modules/@wallet-standard/react-core/lib/esm/useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT.js
+@@ -51,7 +51,7 @@ export function useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT() {
+                     return;
+                 }
+                 walletsToChangeListenerDisposeFn.delete(wallet);
+-                dispose();
++                if (typeof dispose === "function") dispose();
+             });
+             onStoreChange();
+         });
+@@ -59,7 +59,7 @@ export function useWallets_INTERNAL_ONLY_NOT_FOR_EXPORT() {
+         return () => {
+             disposeRegisterListener();
+             disposeUnregisterListener();
+-            walletsToChangeListenerDisposeFn.forEach((d) => d());
++            walletsToChangeListenerDisposeFn.forEach((d) => { if (typeof d === "function") d(); }); // some wallets do not return a dispose function
+             walletsToChangeListenerDisposeFn.clear();
+         };
+     }, [get, on]);

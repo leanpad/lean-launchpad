@@ -1,0 +1,14 @@
+{
+  "name": "lean-launchpad",
+  "private": true,
+  "workspaces": [
+    "client",
+    "web"
+  ],
+  "devDependencies": {
+    "patch-package": "^8.0.1"
+  },
+  "scripts": {
+    "postinstall": "patch-package"
+  }
+}
