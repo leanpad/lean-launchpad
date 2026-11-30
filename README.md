@@ -110,7 +110,19 @@ The deployer pays the rent and becomes the upgrade authority. Rent is `solana re
 reclaimable with `solana program close` while the program is upgradeable. The upload buffer needs the
 same again for the length of the deploy; it is refunded when the deploy completes.
 
-Then run the end to end against it: `RPC_URL=https://api.devnet.solana.com PROGRAM_ID=<program address> KEYPAIR=… npm run e2e` (in `client/`). The client confirms over HTTP only (no websockets) and retries rate-limited requests.
+Then run the end to end against it: `RPC_URL=https://api.devnet.solana.com PROGRAM_ID=<program address> KEYPAIR=… npm run e2e` (in `client/`). The client confirms over HTTP only (no websockets) and retries rate-limited requests. Every transaction pays a priority fee taken from what recent transactions paid to write the same accounts (20,000 to 2,000,000 micro-lamports per compute unit, so at most ~0.0002 SOL on a launch). The end to end returns what it does not spend: the second trader's SOL and both token accounts' rent go back to `KEYPAIR`, so a run costs only the new launch's accounts and fees (~0.003 SOL on devnet).
+
+### Mainnet runbook
+
+Rehearsed end to end on devnet with the same binary, script and keys layout (program `9Hae7CsRPevoLwDkG8qDX43qgEEorVDiP88QBwD8zurS`).
+
+1. Keys (outside the repo, already made): `~/.config/lean-launchpad/mainnet-deployer.json` pays and becomes the upgrade authority; `mainnet-program.json` fixes the program's address.
+2. Fund the deployer with **0.14 SOL**: 0.058 program rent (kept), 0.058 upload buffer (refunded when the deploy ends), a few thousandths for fees and one end-to-end run, and headroom. About 0.075 SOL is left afterwards.
+3. Check the binary: `shasum -a 256 build/launchpad.so` must match the one tested (and the one built from the tagged source).
+4. Deploy: `CLUSTER=mainnet-beta DEPLOYER=~/.config/lean-launchpad/mainnet-deployer.json PROGRAM_KEYPAIR=~/.config/lean-launchpad/mainnet-program.json scripts/deploy.sh`
+5. End to end with small amounts: `RPC_URL=<Helius mainnet URL> PROGRAM_ID=<program> KEYPAIR=~/.config/lean-launchpad/mainnet-deployer.json EXPLORER_CLUSTER=mainnet E2E_BUY_SOL=0.01 npm run e2e` (in `client/`).
+6. Vercel environment (Production): `HELIUS_RPC_URL=https://mainnet.helius-rpc.com/?api-key=…`, `NEXT_PUBLIC_CLUSTER=mainnet`, `NEXT_PUBLIC_PROGRAM_ID=<program>`; then `vercel deploy --prod`.
+7. Later, a separate decision: keep the upgrade authority, move it to a key that never touches this machine (`solana program set-upgrade-authority`), or make the program immutable (`--final`, irreversible).
 
 ## Run the app
 

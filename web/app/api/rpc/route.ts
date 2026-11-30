@@ -27,6 +27,7 @@ const ALLOWED = new Set([
   "getBlockHeight",
   "getSignaturesForAddress",
   "getTransaction",
+  "getRecentPrioritizationFees",
 ]);
 // Counted per IP, and only for calls that reach Helius (cached answers are free). A token page's first
 // chart load is ~125 calls; signing and sending have their own budget so reads can never block a trade.
@@ -100,6 +101,9 @@ export async function POST(req: Request) {
   }
   if ((call.method === "sendTransaction" || call.method === "simulateTransaction") && !involvesProgram(p[0])) {
     return refuse(call.id, "only transactions of this program");
+  }
+  if (call.method === "getRecentPrioritizationFees" && (!Array.isArray(p[0]) || p[0].length > 128)) {
+    return refuse(call.id, "at most 128 addresses");
   }
   const isTx = call.method === "getTransaction";
   const key = gpa || sigs || isTx ? `${call.method}:${stable(p)}` : "";

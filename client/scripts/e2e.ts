@@ -18,6 +18,7 @@ import {
 } from "@solana/kit";
 import {
   SYSTEM_PROGRAM,
+  TOKEN_2022,
   TOTAL,
   buildLaunch,
   createConnection,
@@ -46,14 +47,31 @@ const PROGRAM = address(env("PROGRAM_ID"));
 const KEYPAIR = env("KEYPAIR").replace(/^~/, homedir());
 const EXPLORER = process.env.EXPLORER_CLUSTER ?? "devnet";
 const SOL = 1_000_000_000n;
+// what the second trader buys (it is funded with twice this, and everything left is returned at the end);
+// keep it small on mainnet, e.g. E2E_BUY_SOL=0.01
+const BUY = BigInt(Math.round(Number(process.env.E2E_BUY_SOL ?? "0.05") * 1e9));
 
 const c: Connection = createConnection(RPC_URL);
-const link = (sig: string) => (EXPLORER === "local" ? sig : `https://explorer.solana.com/tx/${sig}?cluster=${EXPLORER}`);
+const link = (sig: string) =>
+  EXPLORER === "local" ? sig : `https://explorer.solana.com/tx/${sig}${EXPLORER === "mainnet" ? "" : `?cluster=${EXPLORER}`}`;
 const sol = (l: bigint) => (Number(l) / 1e9).toFixed(6);
 
 function check(cond: boolean, what: string) {
   if (!cond) throw new Error(`FAILED: ${what}`);
   console.log(`  ok  ${what}`);
+}
+
+/** Token-2022 CloseAccount (an empty token account's rent goes to `to`). */
+function closeTokenAccount(owner: TransactionSigner, account: Address, to: Address): Instruction {
+  return {
+    programAddress: TOKEN_2022,
+    accounts: [
+      { address: account, role: AccountRole.WRITABLE },
+      { address: to, role: AccountRole.WRITABLE },
+      { address: owner.address, role: AccountRole.READONLY_SIGNER, signer: owner } as never,
+    ],
+    data: new Uint8Array([9]),
+  };
 }
 
 function transfer(from: TransactionSigner, to: Address, lamports: bigint): Instruction {
@@ -71,6 +89,15 @@ function transfer(from: TransactionSigner, to: Address, lamports: bigint): Instr
   };
 }
 
+/** The fee a confirmed transaction was charged (base fee plus priority fee), read from the chain. */
+async function feeOf(sig: string): Promise<bigint> {
+  for (let i = 0; i < 20; i++) {
+    const tx = await c.rpc.getTransaction(sig as never, { commitment: "confirmed", maxSupportedTransactionVersion: 0, encoding: "json" }).send();
+    if (tx?.meta) return BigInt(tx.meta.fee);
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+  throw new Error(`transaction ${sig} not found`);
+}
 const balance = async (a: Address) => (await c.rpc.getBalance(a, { commitment: "confirmed" }).send()).value;
 const state = async (at: Address) => {
   const cv = await fetchCurve(c.rpc, PROGRAM, at);
@@ -80,7 +107,7 @@ const state = async (at: Address) => {
 
 async function main() {
   const creator = await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(KEYPAIR, "utf8"))));
-  console.log(`cluster ${RPC_URL}\nprogram ${PROGRAM}\ncreator ${creator.address} (${sol(await balance(creator.address))} SOL)`);
+  console.log(`cluster ${new URL(RPC_URL).host}\nprogram ${PROGRAM}\ncreator ${creator.address} (${sol(await balance(creator.address))} SOL)`);
 
   // 1. launch, with the creator's first buy of 0.01 SOL, in one transaction
   const L = await buildLaunch(c.rpc, {
@@ -100,17 +127,17 @@ async function main() {
   check((await fetchTokenBalance(c.rpc, L.accounts.vault)) === TOTAL - cv.sold, "the vault holds the rest of the supply");
   check(cv.createdAt > 1_600_000_000, `createdAt is a real time (${new Date(cv.createdAt * 1000).toISOString()})`);
 
-  // 2. a second trader, funded by the creator, buys 0.05 SOL
+  // 2. a second trader, funded by the creator, buys BUY
   const trader = await generateKeyPairSigner();
   const tAta = await findAta(trader.address, L.accounts.mint);
-  await sendInstructions(c, creator, [transfer(creator, trader.address, SOL / 10n)]);
-  const q = quoteBuy(cv, (SOL * 5n) / 100n);
+  await sendInstructions(c, creator, [transfer(creator, trader.address, BUY * 2n)]);
+  const q = quoteBuy(cv, BUY);
   const before = await balance(trader.address);
   const r2 = await sendInstructions(c, trader, [
     createAtaIdempotent(trader, tAta, trader.address, L.accounts.mint),
-    buy(PROGRAM, L.accounts, trader, tAta, (SOL * 5n) / 100n, q.out),
+    buy(PROGRAM, L.accounts, trader, tAta, BUY, q.out),
   ]);
-  console.log(`buy 0.05 SOL: ${r2.unitsConsumed} CU\n  ${link(r2.signature)}`);
+  console.log(`buy ${sol(BUY)} SOL: ${r2.unitsConsumed} CU\n  ${link(r2.signature)}`);
   check((await fetchTokenBalance(c.rpc, tAta)) === q.out, `the trader got exactly the quoted ${q.out} base units`);
   const paid = before - (await balance(trader.address));
   check(paid >= q.cost && paid - q.cost < SOL / 100n, `the trader paid the quote plus fees and token-account rent (${sol(paid)} SOL)`);
@@ -123,7 +150,8 @@ async function main() {
   const r3 = await sendInstructions(c, trader, [sell(PROGRAM, L.accounts, trader, tAta, half, pay)]);
   console.log(`sell half: ${r3.unitsConsumed} CU\n  ${link(r3.signature)}`);
   const got = (await balance(trader.address)) - lam;
-  check(got + 5000n === pay, `the trader received exactly the quoted ${pay} lamports (less the 5000 fee)`);
+  const fee3 = await feeOf(r3.signature);
+  check(got + fee3 === pay, `the trader received exactly the quoted ${pay} lamports (less the ${fee3} lamport fee, priority fee included)`);
 
   cv = await state(L.accounts.curve);
   const rest = q.out - half;
@@ -159,6 +187,14 @@ async function main() {
   } catch (e) {
     check(String(e).includes("simulation failed"), "an empty sell is refused in simulation");
   }
+  // 7. clean up: the empty token accounts' rent and the trader's SOL go back to the creator
+  await sendInstructions(c, creator, [closeTokenAccount(creator, creatorAta, creator.address)]);
+  await sendInstructions(c, trader, [closeTokenAccount(trader, tAta, creator.address)]);
+  const left = await balance(trader.address);
+  // no priority fee here, so the fee is exactly the 5000-lamport base fee and the account ends empty
+  if (left > 5000n) await sendInstructions(c, trader, [transfer(trader, creator.address, left - 5000n)], { microLamportsPerCu: 0n });
+  check((await balance(trader.address)) === 0n, "the trader's SOL and both token accounts' rent went back to the creator");
+
   console.log(`\nend to end: all checks passed. Creator balance ${sol(await balance(creator.address))} SOL`);
   process.exit(0);
 }
