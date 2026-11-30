@@ -2,7 +2,7 @@
 import { useSelectedWalletAccount, useWalletAccountTransactionSigner } from "@solana/react";
 import type { TransactionModifyingSigner } from "@solana/kit";
 import type { UiWalletAccount } from "@wallet-standard/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CHAIN } from "@/lib/config";
 import { WalletButton } from "./WalletButton";
 
@@ -20,11 +20,22 @@ export function WithSigner({ children, prompt = "Connect a wallet to continue." 
   return <Inner key={account.address} account={account}>{children}</Inner>;
 }
 
-/** Reads the connected wallet's signer and hands it up. Rendering nothing itself, it can come and go
-without disturbing what is beside it. */
+/** Reads the connected wallet's signer and hands it up, once per account. Rendering nothing itself, it can
+come and go without disturbing what is beside it.
+With some wallets (Phantom) the hook returns a new signer object on every render. Handing each one up
+re-rendered the parent, which made another one: an endless stream of updates that kept the page from
+ever handling a link click. Every signer for the same account signs the same way, so the first is kept. */
 function SignerProbe({ account, onSigner }: { account: UiWalletAccount; onSigner: (s: TransactionModifyingSigner | null) => void }) {
   const signer = useWalletAccountTransactionSigner(account, CHAIN);
-  useEffect(() => { onSigner(signer); return () => onSigner(null); }, [signer, onSigner]);
+  const handed = useRef(false);
+  useEffect(() => {
+    if (handed.current) return;
+    handed.current = true;
+    onSigner(signer);
+  }, [signer, onSigner]);
+  // on disconnect or account switch (the probe is keyed by address); resetting the flag also keeps React's
+  // development double-mount from leaving the signer at null
+  useEffect(() => () => { handed.current = false; onSigner(null); }, [onSigner]);
   return null;
 }
 
