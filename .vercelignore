@@ -1,0 +1,17 @@
+# Never uploaded to Vercel: secrets (set as Vercel environment variables instead), local tools,
+# build outputs, and the parts of the repo the web app does not need.
+.env*
+!web/.env.example
+**/*keypair*.json
+keys/
+tools/
+vendor/
+build/
+target/
+.lake/
+tests/
+Launchpad/
+scripts/
+node_modules/
+web/.next/
+.claude/
