@@ -39,7 +39,7 @@ export function Hero() {
           <Link href="/create" className="btn cta-main cta-aurora">Create a token <ArrowNE /></Link>
           <Link href="/launches" className="btn quiet">Explore launches <ArrowNE /></Link>
         </div>
-        <div className="facts"><span>1B fixed supply</span><span>No mint, no freeze</span><span>Proofs checked by Lean</span></div>
+        <div className="facts"><span>1B fixed supply</span><span>No mint, no freeze</span><span>Proofs checked by Lean</span><span>Verified build on-chain</span></div>
       </div>
     </section>
   );

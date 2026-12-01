@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Providers } from "@/components/Providers";
 import { WalletButton } from "@/components/WalletButton";
 import { NavLinks } from "@/components/NavLinks";
+import { GitHubIcon, XIcon } from "@/components/Icons";
 import { ProgramStatus } from "@/components/ProgramStatus";
 import { CLUSTER } from "@/lib/config";
 import { GeistSans } from "geist/font/sans";
@@ -36,7 +37,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
             {CLUSTER === "devnet" && <span className="net"><i aria-hidden="true" />Devnet</span>}
             <NavLinks />
-            <div className="top-right"><WalletButton /></div>
+            <div className="top-right">
+              <a className="social" href="https://x.com/useleanpad" target="_blank" rel="noreferrer" aria-label="leanpad on X" title="X"><XIcon /></a>
+              <a className="social" href="https://github.com/leanpad/lean-launchpad" target="_blank" rel="noreferrer" aria-label="leanpad on GitHub" title="GitHub"><GitHubIcon /></a>
+              <WalletButton />
+            </div>
           </header>
           <main>{children}</main>
           <footer className="foot2">
@@ -51,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <nav className="foot2-col" aria-label="Product">
                 <span>Product</span>
                 <Link href="/launches">Launches</Link>
+                <a href="https://x.com/useleanpad" target="_blank" rel="noreferrer">X</a>
                 <Link href="/create">Create a token</Link>
               </nav>
               <nav className="foot2-col" aria-label="Code">
