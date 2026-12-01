@@ -24,17 +24,22 @@ Live on Solana mainnet: **[useleanpad.xyz](https://useleanpad.xyz)** · program
 - **pump.fun's curve:** virtual reserves of 30 SOL and 1,073,000,000 tokens; 793,100,000 tokens are sold
   at most (about 85 SOL raised); the last buy is clamped to what is left. The remaining 206,900,000 stay
   in the vault.
+- **Graduation to [Lean AMM](https://github.com/MidTermDev/lean-amm):** once the curve is sold out, anyone
+  can graduate it in one transaction (≈ 0.0125 SOL of rent). Its SOL, wrapped, and everything in its vault
+  open a 0%-fee Lean AMM pool (`AMXwyCL9…9n8E`, fixed in the program) at the curve's last price; every
+  LP token is burnt, so the liquidity stays in the pool for good; the curve stops trading. The app then
+  trades the token on that pool.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `Launchpad/Program.lean` | the program: `init`, `buy`, `sell` (account layout and instruction formats in its header) |
+| `Launchpad/Program.lean` | the program: `init`, `buy`, `sell`, `graduate` (account layout and instruction formats in its header) |
 | `Launchpad/Math.lean` | the curve's formulas and their proofs on unbounded numbers |
 | `Launchpad/Verify.lean` | proofs that the program's own `buyStep`/`sellStep` compute those formulas |
 | `scripts/Axioms.lean` | prints what each theorem rests on |
-| `tests/` | LiteSVM tests (Rust) |
-| `client/` | TypeScript client (@solana/kit): launch, buy, sell, list, quotes; `client/scripts/e2e.ts` |
+| `tests/` | LiteSVM tests (Rust); `tests/fixtures/lean_amm.so` is Lean AMM's mainnet binary (Apache-2.0) |
+| `client/` | TypeScript client (@solana/kit): launch, buy, sell, list, quotes, graduation, pool trades; `client/scripts/e2e.ts`, `client/scripts/graduation-e2e.ts` |
 | `scripts/deploy.sh` | deploy with Solana CLI 4.x |
 
 ## What is proven (Lean's kernel, no `sorry`)
@@ -46,6 +51,9 @@ Live on Solana mainnet: **[useleanpad.xyz](https://useleanpad.xyz)** · program
 - `Verify.buyStep_ok`, `Verify.sellStep_ok`: the functions the program actually runs (in lean-svm's
   `SolanaM`, with 64-bit words and 128-bit multiply-divide) return exactly those formulas whenever they
   succeed; `Verify.buy_keeps_inv` and `Verify.sell_keeps_inv` combine the two.
+- `Verify.gradStep_ok`: a graduation happens only at sell-out and moves all of the curve's real SOL;
+  `Math.sold_out_sol`: at sell-out that is at least 85.005 SOL. `Verify.no_buy_after_grad`,
+  `Verify.no_sell_after_grad`: a graduated curve refuses every buy and every sell.
 
 **Not proven, and tested instead:** the account checks, the token and system program calls, and
 lean-svm's compilation to sBPF. They rest on lean-svm's `bv_decide` lemmas for its 128-bit math
@@ -62,8 +70,9 @@ make proofs     # what each theorem rests on
 
 ## Check the deployed program
 
-The build is reproducible: `make` from a fresh clone gives `build/launchpad.so`, 11,256 bytes, SHA-256
-`3b486d6e570bd277c3d7de2edbf2073667c441d2fb87d8b918d34575d7ad504f`, on macOS and in the Linux image below.
+The build is reproducible: `make` from a fresh clone gives `build/launchpad.so`, 18,936 bytes, SHA-256
+`4d585be0caa32d3407fba56ac884bc08c46466faaf65e4c2d5e2795557c511f5`, on macOS and in the Linux image below
+(before graduation, 11,256 bytes, `3b486d6e…504f`).
 Mainnet runs it at **`ajnujADvGURve1Vo1uJLcE2X6YLi49aYRJpdrXwpi3D`**.
 
 ```sh
@@ -84,14 +93,15 @@ solana-verify verify-from-repo --program-id ajnujADvGURve1Vo1uJLcE2X6YLi49aYRJpd
 ```
 
 solana-verify's hash (it ignores trailing zero bytes) of both the build and the mainnet program:
-`63beb74a2aa148784c01f853b6a8ba2fb44758581800b85d94110dd122cafe21`.
+`e41a94173a5f57e63091be9a70cad07b98aa5dbe1df91960ca64ba61690c3e1b`.
 
 ## Run the tests
 
 Needs Rust (stable).
 
 ```sh
-make test       # 48 checks in LiteSVM: launch, buy, sell, round trips, sell-out, attacks, random run
+make test       # 62 checks in LiteSVM: launch, buy, sell, round trips, sell-out, attacks, random run, and
+                # graduation against Lean AMM's mainnet binary (attacks, balances, price, trading after)
 ```
 
 ## Solana CLI
