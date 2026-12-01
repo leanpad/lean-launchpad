@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { fetchOffChain, type OffChain } from "@/lib/meta";
+import { hues } from "@/lib/hues";
+export { hues };
 
 /** The off-chain JSON of `uri`; `tick` changes make it retry when the last fetch got nothing. */
 export function useOffChain(uri?: string, tick?: unknown): OffChain {
@@ -10,14 +12,6 @@ export function useOffChain(uri?: string, tick?: unknown): OffChain {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uri, tick]);
   return o;
-}
-
-/** Two hues from an address (FNV-1a), for tokens whose image has not loaded or does not exist. */
-export function hues(seed: string): [number, number] {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-  const a = 200 + (h % 70); // blues to violets, in keeping with the palette
-  return [a, (a + 30 + ((h >>> 11) % 50)) % 360];
 }
 
 export function TokenImage({ src, big, seed, label }: { src?: string; big?: boolean; seed?: string; label?: string }) {

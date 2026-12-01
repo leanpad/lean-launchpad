@@ -30,7 +30,7 @@ export function Providers({ children }: { children: ReactNode }) {
     mwaRegistered = true;
     import("@solana-mobile/wallet-standard-mobile").then((m) =>
       m.registerMwa({
-        appIdentity: { name: "Lean Launchpad", uri: window.location.origin, icon: "/icon.svg" },
+        appIdentity: { name: "leanpad", uri: window.location.origin, icon: "/icon.svg" },
         authorizationCache: m.createDefaultAuthorizationCache(),
         chains: [CHAIN],
         chainSelector: m.createDefaultChainSelector(),

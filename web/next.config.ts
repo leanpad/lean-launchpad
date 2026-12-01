@@ -21,6 +21,11 @@ const csp = [
 
 const config: NextConfig = {
   transpilePackages: ["@lean-launchpad/client"],
+  // the link-preview cards read these at run time (lib/server/card.tsx)
+  outputFileTracingIncludes: {
+    "/opengraph-image": ["./assets/fonts/*.ttf", "./public/leanpad-logo.svg"],
+    "/token/[mint]/opengraph-image": ["./assets/fonts/*.ttf", "./public/leanpad-logo.svg"],
+  },
   poweredByHeader: false,
   async headers() {
     return [

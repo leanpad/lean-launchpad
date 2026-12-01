@@ -8,10 +8,19 @@ import { CLUSTER } from "@/lib/config";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
 
+// Absolute URLs in link previews: the production address on Vercel (set by Vercel), or NEXT_PUBLIC_SITE_URL
+// for a custom domain.
+const site = process.env.NEXT_PUBLIC_SITE_URL
+  ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
+const description = "Launch a token on a bonding curve whose program is written and proven in Lean 4. 1B fixed supply, no mint, no freeze.";
+
 export const metadata: Metadata = {
-  title: "Lean Launchpad",
-  description: "Launch a token on a bonding curve whose program is written and proven in Lean 4.",
+  metadataBase: new URL(site),
+  title: "leanpad",
+  description,
   icons: { icon: "/icon.svg", apple: "/apple-icon.png" },
+  openGraph: { title: "leanpad", description, type: "website", siteName: "leanpad" },
+  twitter: { card: "summary_large_image", title: "leanpad", description },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#000000" };
 

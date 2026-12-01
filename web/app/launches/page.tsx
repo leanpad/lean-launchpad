@@ -11,7 +11,7 @@ type Sort = "new" | "mcap" | "progress";
 
 export default function LaunchesPage() {
   const { rows, err } = useLaunches();
-  useEffect(() => { document.title = "Launches · Lean Launchpad"; }, []);
+  useEffect(() => { document.title = "Launches · leanpad"; }, []);
   const [shown, setShown] = useState(PAGE);
   const [sort, setSort] = useState<Sort>("new");
   const [q, setQ] = useState("");

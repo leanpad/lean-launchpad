@@ -70,7 +70,7 @@ export default function TokenPage() {
   useEffect(() => { try { setLocalImg(sessionStorage.getItem(`ll:img:${mintStr}`) ?? undefined); } catch { /* none */ } }, [mintStr]);
   const image = off.image ?? localImg;
   useEffect(() => {
-    if (meta?.name) document.title = `${meta.name} ($${meta.symbol}) · Lean Launchpad`;
+    if (meta?.name) document.title = `${meta.name} ($${meta.symbol}) · leanpad`;
   }, [meta]);
 
   const opened = useRef(Date.now());

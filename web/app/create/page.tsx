@@ -241,7 +241,7 @@ function Composer({ signer }: { signer: TransactionModifyingSigner | null }) {
 }
 
 export default function CreatePage() {
-  useEffect(() => { document.title = "Launch a token · Lean Launchpad"; }, []);
+  useEffect(() => { document.title = "Launch a token · leanpad"; }, []);
   return (
     <div className="create">
       <header className="create-head rise">
