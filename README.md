@@ -7,6 +7,9 @@
 A pump.fun-style token launchpad on Solana whose on-chain program is written in **Lean 4** and
 compiled to sBPF v3 by [lean-svm](https://github.com/aeyakovenko/lean-svm).
 
+Live on Solana mainnet: **[useleanpad.xyz](https://useleanpad.xyz)** · program
+[`ajnujADvGURve1Vo1uJLcE2X6YLi49aYRJpdrXwpi3D`](https://explorer.solana.com/address/ajnujADvGURve1Vo1uJLcE2X6YLi49aYRJpdrXwpi3D) (verified build).
+
 > **Unaudited.** New code, tested in Agave's runtime (LiteSVM) but not audited. lean-svm itself is
 > marked "educational and research purposes only". Use only what you can afford to lose.
 
