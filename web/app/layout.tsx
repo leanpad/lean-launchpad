@@ -4,6 +4,7 @@ import { Providers } from "@/components/Providers";
 import { WalletButton } from "@/components/WalletButton";
 import { NavLinks } from "@/components/NavLinks";
 import { GitHubIcon, XIcon } from "@/components/Icons";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { ProgramStatus } from "@/components/ProgramStatus";
 import { CLUSTER } from "@/lib/config";
 import { GeistSans } from "geist/font/sans";
@@ -35,7 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/leanpad-logo.svg" alt="leanpad" className="logo-img" />
             </Link>
-            {CLUSTER === "devnet" && <span className="net"><i aria-hidden="true" />Devnet</span>}
+            {CLUSTER === "devnet" ? <span className="net"><i aria-hidden="true" />Devnet</span> : <VerifiedBadge />}
             <NavLinks />
             <div className="top-right">
               <a className="social" href="https://x.com/useleanpad" target="_blank" rel="noreferrer" aria-label="leanpad on X" title="X"><XIcon /></a>

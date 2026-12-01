@@ -1,31 +1,13 @@
 "use client";
 // "Verified on-chain": how the code on mainnet is tied to the proofs, with OtterSec's verdict read live.
-import { useEffect, useState } from "react";
 import { Reveal } from "@/components/Reveal";
 import { CopyChip } from "@/components/Bits";
 import { ArrowNE } from "@/components/Icons";
 import { PROGRAM_ID, explorerAddress } from "@/lib/config";
 import { ago } from "@/lib/format";
-import { untilOk } from "@/lib/retry";
+import { useVerified } from "@/lib/useVerified";
 
 const REPO = "https://github.com/leanpad/lean-launchpad";
-type Status = { verified: boolean; commit?: string; repo?: string; hash?: string; checkedAt?: string };
-
-function useVerified(): Status | null {
-  const [s, setS] = useState<Status | null>(null);
-  useEffect(() => {
-    let alive = true;
-    untilOk(async () => {
-      const r = await fetch("/api/verified");
-      if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as Status;
-      if (alive) setS(j);
-    }, () => alive);
-    return () => { alive = false; };
-  }, []);
-  return s;
-}
-
 const STEPS = [
   { n: "01", t: "Proven", d: "The program's arithmetic is proven in Lean 4. The build starts by checking every theorem: a proof that fails leaves no program to deploy." },
   { n: "02", t: "Reproducible", d: "Anyone can rebuild the program from the public repository and get the same bytes, then compare them with mainnet:" },
@@ -37,7 +19,7 @@ export function VerifySection() {
   const commit = s?.commit;
   const checked = s?.checkedAt ? Math.floor(Date.parse(`${s.checkedAt.replace(/Z?$/, "Z")}`) / 1000) : null;
   return (
-    <section className="section" aria-labelledby="verify-title">
+    <section className="section" id="verify" aria-labelledby="verify-title">
       <div className="wrap split">
         <Reveal className="split-text">
           <p className="eyebrow">Verified on-chain</p>
