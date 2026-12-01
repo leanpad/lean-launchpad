@@ -844,3 +844,18 @@ textarea.bare:focus { box-shadow: none; }
 .foot2-status a { color: var(--dim); }
 .foot2-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 40px; padding-top: 18px; border-top: 0.5px solid var(--hair); font-size: 12px; color: var(--faint); }
 .foot2-base a { color: var(--dim); }
+
+/* ---------- graduation */
+.grad-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 500;
+  color: #bdf5dc; background: rgb(62 214 156 / 0.12); box-shadow: inset 0 0 0 0.5px rgb(62 214 156 / 0.45); }
+.cc-head .grad-pill { font-size: 12px; }
+.grad-panel { display: grid; gap: 12px; padding: 18px; margin-bottom: 14px;
+  background: radial-gradient(120% 90% at 50% 0%, rgb(62 214 156 / 0.10), transparent 60%), var(--bg-1);
+  box-shadow: inset 0 0 0 0.5px rgb(62 214 156 / 0.35), 0 20px 50px -30px rgb(62 214 156 / 0.5); }
+.grad-panel h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.grad-panel p { margin: 0; line-height: 1.55; }
+.grad-badge { display: inline-flex; align-items: center; gap: 8px; width: fit-content; font-size: 11px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: #9ff0cb; }
+.grad-badge .pulse { width: 7px; height: 7px; border-radius: 99px; background: #3ed69c; box-shadow: 0 0 10px #3ed69c; }
+.curve-card.graduated .textlink { display: inline-flex; margin-top: 10px; }
+.card .grad-tag { color: #9ff0cb; }

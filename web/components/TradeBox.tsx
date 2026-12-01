@@ -1,11 +1,12 @@
 "use client";
 import { hues } from "./TokenImage";
 // Swap-style trade box: Buy/Sell pills, a big "you pay" amount with quick picks, "you receive", details.
+// Trades on the curve, or, once the token has graduated, on its Lean AMM pool (`pool`).
 import { useCallback, useEffect, useState } from "react";
 import type { TransactionModifyingSigner } from "@solana/kit";
 import {
-  CAP, buy, createAtaIdempotent, fetchTokenBalance, findAta, quoteBuy, quoteSell, sell, sendInstructions, spotPrice, withSlippage,
-  type Curve, type CurveAccounts,
+  CAP, ammTradeInstructions, buy, createAtaIdempotent, fetchTokenBalance, findAta, quoteAmm, quoteBuy, quoteSell, sell, sendInstructions,
+  spotPrice, withSlippage, type Curve, type CurveAccounts, type Pool,
 } from "@lean-launchpad/client";
 import { ArrowNE } from "./Icons";
 import { WalletButton } from "./WalletButton";
@@ -51,8 +52,9 @@ function TokenChip({ image, symbol, seed }: { image?: string; symbol: string; se
   );
 }
 
-export function TradeBox({ signer, curve, accounts, symbol, image, onTraded }: {
+export function TradeBox({ signer, curve, accounts, symbol, image, onTraded, pool }: {
   signer: TransactionModifyingSigner | null; curve: Curve; accounts: CurveAccounts; symbol: string; image?: string; onTraded: () => void;
+  pool?: Pool | null;
 }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("");
@@ -72,19 +74,20 @@ export function TradeBox({ signer, curve, accounts, symbol, image, onTraded }: {
     setSolBal(s.value);
     setTokBal(t);
   }, [owner, accounts.mint]);
-  useEffect(() => { loadBalances().catch(() => {}); }, [loadBalances, curve.realSol, curve.sold]);
+  useEffect(() => { loadBalances().catch(() => {}); }, [loadBalances, curve.realSol, curve.sold, pool?.resA, pool?.resB]);
 
-  const soldOut = curve.sold >= CAP;
+  const soldOut = !pool && curve.sold >= CAP;
   const lamports = side === "buy" ? parseSol(amount) : null;
   const toks = side === "sell" ? parseTokens(amount) : null;
-  const q = lamports ? quoteBuy(curve, lamports) : null;
-  const payout = toks ? quoteSell(curve, toks) : null;
+  // on the pool: Lean AMM's own formula on its reserves (A the token, B the SOL)
+  const q = lamports ? (pool ? { cost: lamports, out: quoteAmm(pool.resB, pool.resA, lamports, pool.fee) } : quoteBuy(curve, lamports)) : null;
+  const payout = toks ? (pool ? quoteAmm(pool.resA, pool.resB, toks, pool.fee) : quoteSell(curve, toks)) : null;
   const tooMuch = (side === "buy" && lamports !== null && solBal !== undefined && lamports > solBal) ||
     (side === "sell" && toks !== null && tokBal !== undefined && toks > tokBal);
-  const valid = side === "buy" ? !!q && q.out > 0n && !soldOut : !!payout && payout > 0n && toks! <= curve.sold;
+  const valid = side === "buy" ? !!q && q.out > 0n && !soldOut : !!payout && payout > 0n && (!!pool || toks! <= curve.sold);
 
   // price impact: average price of this trade against the price right now
-  const spot = spotPrice(curve) / 1e6; // lamports per base unit
+  const spot = pool ? Number(pool.resB) / Number(pool.resA) : spotPrice(curve) / 1e6; // lamports per base unit
   const impact = side === "buy" && q && q.out > 0n ? (Number(q.cost) / Number(q.out)) / spot - 1
     : side === "sell" && payout && toks ? 1 - (Number(payout) / Number(toks)) / spot : null;
   const sym = symbol ? `$${symbol}` : "tokens";
@@ -104,9 +107,12 @@ export function TradeBox({ signer, curve, accounts, symbol, image, onTraded }: {
     try {
       const c = connection();
       const ata = await findAta(signer.address, accounts.mint);
-      const ixs = side === "buy"
-        ? [createAtaIdempotent(signer, ata, signer.address, accounts.mint), buy(PROGRAM_ID, accounts, signer, ata, lamports!, withSlippage(q!.out, SLIPPAGE_BPS))]
-        : [sell(PROGRAM_ID, accounts, signer, ata, toks!, withSlippage(payout!, SLIPPAGE_BPS))];
+      const ixs = pool
+        ? await ammTradeInstructions(signer, pool, side === "buy", side === "buy" ? lamports! : toks!,
+            withSlippage(side === "buy" ? q!.out : payout!, SLIPPAGE_BPS))
+        : side === "buy"
+          ? [createAtaIdempotent(signer, ata, signer.address, accounts.mint), buy(PROGRAM_ID, accounts, signer, ata, lamports!, withSlippage(q!.out, SLIPPAGE_BPS))]
+          : [sell(PROGRAM_ID, accounts, signer, ata, toks!, withSlippage(payout!, SLIPPAGE_BPS))];
       const r = await sendInstructions(c, signer, ixs);
       setMsg({ ok: side === "buy" ? `Bought ${receive} ${sym}` : `Sold for ${receive} SOL`, sig: r.signature });
       setAmount("");
@@ -159,12 +165,12 @@ export function TradeBox({ signer, curve, accounts, symbol, image, onTraded }: {
       <dl className="swap-details">
         <div><dt>Price impact</dt><dd className={`num${impact !== null && impact > 0.05 ? " warn" : ""}`}>{impact === null ? "–" : `${(impact * 100).toFixed(2)}%`}</dd></div>
         <div><dt>Minimum received</dt><dd className="num">{minOut}</dd></div>
-        <div><dt>Fees</dt><dd>None, only the network&apos;s</dd></div>
+        <div><dt>Fees</dt><dd>{pool && pool.fee > 0 ? `${pool.fee / 100}% to the pool` : <>None, only the network&apos;s</>}</dd></div>
       </dl>
 
-      {side === "buy" && q && lamports !== null && q.cost < lamports && <p className="note small">Only {tokens(q.out)} are left on the curve: you pay {sol(q.cost)} SOL.</p>}
-      {side === "sell" && toks !== null && toks > curve.sold && <p className="error small">More than is in circulation.</p>}
-      {soldOut && side === "buy" && <p className="note small">The curve is sold out. Selling still works.</p>}
+      {!pool && side === "buy" && q && lamports !== null && q.cost < lamports && <p className="note small">Only {tokens(q.out)} are left on the curve: you pay {sol(q.cost)} SOL.</p>}
+      {!pool && side === "sell" && toks !== null && toks > curve.sold && <p className="error small">More than is in circulation.</p>}
+      {soldOut && side === "buy" && <p className="note small">The curve is sold out: once it graduates, buying continues on Lean AMM. Selling still works.</p>}
       {tooMuch && <p className="error small">More than your balance.</p>}
       {msg.err && <p className="error small">{msg.err}</p>}
       {msg.ok && <p className="ok small">{msg.ok} {msg.sig && <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">View</a>}</p>}
@@ -176,7 +182,7 @@ export function TradeBox({ signer, curve, accounts, symbol, image, onTraded }: {
       ) : (
         <div className="connect-inline"><span className="dim small">Connect a wallet to trade</span><WalletButton size="lg" /></div>
       )}
-      <p className="faint small center" style={{ margin: 0 }}>Slippage limit 1%</p>
+      <p className="faint small center" style={{ margin: 0 }}>{pool ? "On Lean AMM · " : ""}Slippage limit 1%</p>
     </div>
   );
 }

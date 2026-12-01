@@ -4,16 +4,20 @@
 // * same-site browsers only: JSON content type (a cross-site page cannot send it without a CORS
 //   preflight, which this route never approves), and a cross-site Origin / Sec-Fetch-Site is refused;
 // * a per-IP rate limit (best effort, per instance: put Vercel's firewall rate limit in front too);
-// * an allowlist of methods; getProgramAccounts only for this program's curves; transactions sent or
-//   simulated must involve this program; history limited to 300 signatures;
-// * caches: the curve listing and signature lists for 5 s, and transactions of this program (they
-//   never change) up to a fixed size, so a busy token page costs Helius little.
+// * an allowlist of methods; getProgramAccounts only for this program's curves and Lean AMM's pools
+//   (where curves graduate); transactions sent or simulated must involve this program or Lean AMM;
+//   history limited to 300 signatures;
+// * caches: the listings and signature lists for 5 s, and transactions of this program or Lean AMM
+//   (they never change) up to a fixed size, so a busy token page costs Helius little.
 import { NextResponse } from "next/server";
 import { getAddressEncoder, type Address } from "@solana/kit";
 import { allow, sameSite } from "@/lib/limits";
 
 const PROGRAM_ID = process.env.NEXT_PUBLIC_PROGRAM_ID ?? "";
 const PROGRAM_BYTES = PROGRAM_ID ? Buffer.from(getAddressEncoder().encode(PROGRAM_ID as Address)) : Buffer.alloc(0);
+/** Lean AMM, where sold-out curves graduate (fixed in the program). */
+const LEAN_AMM = "AMXwyCL9aEBrbEWdMEi1ro89VCwPhNrQPdeRkGCf9n8E";
+const AMM_BYTES = Buffer.from(getAddressEncoder().encode(LEAN_AMM as Address));
 const ALLOWED = new Set([
   "getAccountInfo",
   "getMultipleAccounts",
@@ -58,7 +62,8 @@ function stable(v: unknown): string {
 /** Does a base64 wire transaction reference this program? */
 function involvesProgram(b64: unknown): boolean {
   if (typeof b64 !== "string" || b64.length > 4000 || PROGRAM_BYTES.length !== 32) return false;
-  return Buffer.from(b64, "base64").indexOf(PROGRAM_BYTES) >= 0;
+  const tx = Buffer.from(b64, "base64");
+  return tx.indexOf(PROGRAM_BYTES) >= 0 || tx.indexOf(AMM_BYTES) >= 0;
 }
 
 const isResult = (body: string) => {
@@ -90,9 +95,9 @@ export async function POST(req: Request) {
   const gpa = call.method === "getProgramAccounts";
   if (gpa) {
     const filters = (p[1] as { filters?: { dataSize?: number }[] })?.filters;
-    if (p[0] !== PROGRAM_ID || !filters?.some((f) => Number(f?.dataSize) === 104)) {
-      return refuse(call.id, "getProgramAccounts only for this program's curves");
-    }
+    const curves = p[0] === PROGRAM_ID && filters?.some((f) => Number(f?.dataSize) === 104);
+    const pools = p[0] === LEAN_AMM && filters?.some((f) => Number(f?.dataSize) === 256);
+    if (!curves && !pools) return refuse(call.id, "getProgramAccounts only for this program's curves and Lean AMM's pools");
   }
   const sigs = call.method === "getSignaturesForAddress";
   if (sigs) {
@@ -129,7 +134,7 @@ export async function POST(req: Request) {
   }
   const body = await res.text();
   // only this program's transactions are kept, and only successful answers
-  if (isTx && res.ok && body.length < 256 * 1024 && body.includes(PROGRAM_ID) && isResult(body)) {
+  if (isTx && res.ok && body.length < 256 * 1024 && (body.includes(PROGRAM_ID) || body.includes(LEAN_AMM)) && isResult(body)) {
     txCache.set(key, body);
     txCacheBytes += body.length;
     while (txCacheBytes > TX_CACHE_BYTES) {

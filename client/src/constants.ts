@@ -3,6 +3,13 @@ import { address, type Address } from "@solana/kit";
 export const TOKEN_2022 = address("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 export const ATA_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 export const SYSTEM_PROGRAM = address("11111111111111111111111111111111");
+export const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+/** Wrapped SOL. */
+export const NATIVE_MINT = address("So11111111111111111111111111111111111111112");
+/** Lean AMM on mainnet: where a sold-out curve graduates (the address is fixed in the program). */
+export const LEAN_AMM = address("AMXwyCL9aEBrbEWdMEi1ro89VCwPhNrQPdeRkGCf9n8E");
+export const POOL_SIZE = 256;
+export const POOL_MAGIC = new TextEncoder().encode("LEANAMM1");
 
 /** The curve's numbers (Launchpad/Math.lean). Amounts in lamports and token base units. */
 export const V0 = 30_000_000_000n; // 30 SOL virtual

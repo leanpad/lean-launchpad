@@ -10,7 +10,7 @@ export function SiteCard({ logo }: { logo: string }) {
           Launch a token on a curve proven in Lean
         </div>
         <div style={{ display: "flex", marginTop: 34, fontSize: 28, color: "rgba(245,245,245,0.62)" }}>
-          1B fixed supply · No mint, no freeze · Verified on Solana
+          1B fixed supply · Graduates to Lean AMM · Verified on Solana
         </div>
       </div>
     </Frame>

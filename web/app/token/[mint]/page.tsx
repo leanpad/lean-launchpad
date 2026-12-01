@@ -4,14 +4,15 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { address, isAddress } from "@solana/kit";
 import {
-  CAP, TOTAL, fetchCurve, fetchMetadata, fetchTrades, findCurveAuthority, findCurveByMint, hasCanonicalBump, mcapSol, spotPrice,
-  type Curve, type CurveAccounts, type TokenMetadata, type Trade,
+  CAP, TOTAL, fetchCurve, fetchMetadata, fetchPool, fetchPoolTrades, fetchTrades, findCurveAuthority, findCurveByMint, findPoolForMint,
+  hasCanonicalBump, mcapSol, poolMcapSol, spotPrice, type Curve, type CurveAccounts, type Pool, type TokenMetadata, type Trade,
 } from "@lean-launchpad/client";
 import { CopyChip } from "@/components/Bits";
 import { ArrowNE } from "@/components/Icons";
 import { TokenImage, useOffChain } from "@/components/TokenImage";
 import { TradeBox } from "@/components/TradeBox";
 import { TradesList } from "@/components/TradesList";
+import { GraduatePanel, GraduatedCard } from "@/components/Graduation";
 import { TokenSkeleton } from "@/components/Skeletons";
 import { WithMaybeSigner } from "@/components/WithSigner";
 import { connection } from "@/lib/chain";
@@ -25,17 +26,22 @@ const PriceChart = dynamic(() => import("@/components/PriceChart").then((m) => m
   loading: () => <div className="surface chart"><div className="chart-box" /></div>,
 });
 
-/** The curve's trades, newest first: the last 120 at first, then only new ones whenever the curve changes. */
-function useTrades(curve: Curve | null | undefined): Trade[] | null {
+type TradeOpts = { limit?: number; until?: string; concurrency?: number };
+
+/** Trades, newest first: the last 120 at first, then only new ones whenever `key` (the state they come
+from) changes. `read` is null while there is nothing to read. */
+function useTradeFeed(read: ((o: TradeOpts) => Promise<Trade[]>) | null, key: string): Trade[] | null {
   const [trades, setTrades] = useState<Trade[] | null>(null);
   const busy = useRef(false);
+  const missed = useRef(false); // the state changed while a read was running: read again after it
   const latest = useRef<Trade[] | null>(null);
-  const [retry, setRetry] = useState(0); // bumped after a failed read, to try again
+  const [retry, setRetry] = useState(0); // bumped to read again (after a failure, or a missed change)
   useEffect(() => {
-    if (!curve || busy.current) return;
+    if (!read) return;
+    if (busy.current) { missed.current = true; return; }
     busy.current = true;
     const have = latest.current;
-    fetchTrades(connection().rpc, PROGRAM_ID, curve, have?.length ? { until: have[0].signature, concurrency: 3 } : { limit: 120, concurrency: 3 })
+    read(have?.length ? { until: have[0].signature, concurrency: 3 } : { limit: 120, concurrency: 3 })
       .then((fresh) => {
         if (have && fresh.length === 0) return;
         const seen = new Set((have ?? []).map((t) => t.signature));
@@ -44,13 +50,28 @@ function useTrades(curve: Curve | null | undefined): Trade[] | null {
         setTrades(next);
       })
       .catch(() => { setTimeout(() => setRetry((n) => n + 1), 3_000); })
-      .finally(() => { busy.current = false; });
-  }, [curve?.realSol, curve?.sold, curve?.address, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+      .finally(() => {
+        busy.current = false;
+        if (missed.current) { missed.current = false; setRetry((n) => n + 1); }
+      });
+  }, [key, retry]); // eslint-disable-line react-hooks/exhaustive-deps
   return trades;
 }
 
-function price(c: Curve, shown: Currency, usd?: number): string {
-  const solPerToken = spotPrice(c) / 1e9;
+/** The token's trades: on its curve, and once graduated on its pool too, newest first (the chart runs on). */
+function useTrades(curve: Curve | null | undefined, pool: Pool | null | undefined): Trade[] | null {
+  const onCurve = useTradeFeed(curve ? (o) => fetchTrades(connection().rpc, PROGRAM_ID, curve, o) : null,
+    `${curve?.address}:${curve?.realSol}:${curve?.sold}`);
+  const onPool = useTradeFeed(pool ? (o) => fetchPoolTrades(connection().rpc, pool, o) : null,
+    `${pool?.address}:${pool?.resA}:${pool?.resB}`);
+  if (onCurve === null) return null;
+  if (!curve?.graduated) return onCurve;
+  if (pool && onPool === null) return null;
+  return [...(onPool ?? []), ...onCurve].sort((a, b) => b.time - a.time);
+}
+
+function price(c: Curve, pool: Pool | null | undefined, shown: Currency, usd?: number): string {
+  const solPerToken = c.graduated && pool ? Number(pool.resB) / 1e9 / (Number(pool.resA) / 1e6) : spotPrice(c) / 1e9;
   return shown === "USD" && usd ? `$${tinyPrice(solPerToken * usd)}` : `${tinyPrice(solPerToken)} SOL`;
 }
 
@@ -62,8 +83,11 @@ export default function TokenPage() {
   const [curve, setCurve] = useState<Curve | null>();
   const [meta, setMeta] = useState<TokenMetadata | null>();
   const [accounts, setAccounts] = useState<CurveAccounts>();
+  // once graduated, the Lean AMM pool it trades on
+  const [pool, setPool] = useState<Pool | null>();
+  const poolAt = useRef<Pool["address"] | null>(null);
   const off = useOffChain(meta?.uri, curve);
-  const trades = useTrades(curve);
+  const trades = useTrades(curve, pool);
   const { shown, usd } = useCurrency();
   // right after a launch the create page leaves the cropped image here, until the IPFS copy loads
   const [localImg, setLocalImg] = useState<string>();
@@ -94,6 +118,11 @@ export default function TokenPage() {
       return setCurve(Date.now() - opened.current < 30_000 ? undefined : null);
     }
     setCurve(cv);
+    if (cv.graduated) {
+      const p = poolAt.current ? await fetchPool(c.rpc, poolAt.current) : await findPoolForMint(c.rpc, cv.mint);
+      if (p) poolAt.current = p.address;
+      setPool(p);
+    }
     if (cv && !accounts) {
       if (!(await hasCanonicalBump(PROGRAM_ID, cv))) return setCurve(null); // not made by this app: not tradable here
       const [[auth], [md]] = await Promise.all([findCurveAuthority(PROGRAM_ID, cv.address), fetchMetadata(c.rpc, [cv.mint])]);
@@ -115,7 +144,7 @@ export default function TokenPage() {
   if (curve === undefined) return <TokenSkeleton />;
   if (curve === null) return <p className="error">No launch of this program trades that token.</p>;
   const pct = Number((curve.sold * 10000n) / CAP) / 100;
-  const mcap = mcapSol(curve.realSol, curve.sold);
+  const mcap = curve.graduated && pool ? poolMcapSol(pool.resA, pool.resB) : mcapSol(curve.realSol, curve.sold);
   const change = mcap / mcapSol(0n, 0n) - 1;
   const raisedSol = Number(curve.realSol) / 1e9;
   const symbol = meta?.symbol ?? "";
@@ -129,6 +158,7 @@ export default function TokenPage() {
             <h1>{meta?.name ?? "…"}</h1>
             <div className="tk-tags">
               {symbol && <span className="sym-pill">${symbol}</span>}
+              {curve.graduated && <span className="grad-pill">On Lean AMM</span>}
               <CopyChip value={curve.mint} label="CA" />
               <a className="icon-link" href={explorerAddress(curve.mint)} target="_blank" rel="noreferrer" title="View on Solana Explorer"><ArrowNE /></a>
               <span className="faint small">launched {ago(curve.createdAt)}</span>
@@ -153,16 +183,25 @@ export default function TokenPage() {
               <div><dt>Mint</dt><dd><CopyChip value={curve.mint} /></dd></div>
               <div><dt>Curve</dt><dd><CopyChip value={curve.address} /></dd></div>
               <div><dt>Supply</dt><dd className="num">{tokens(TOTAL)} fixed</dd></div>
-              <div><dt>Price</dt><dd className="num">{price(curve, shown, usd)}</dd></div>
+              <div><dt>Price</dt><dd className="num">{price(curve, pool, shown, usd)}</dd></div>
             </dl>
           </section>
         </div>
         <aside className="tk-side">
           {accounts && (
             <WithMaybeSigner>
-              {(signer) => <TradeBox signer={signer} curve={curve} accounts={accounts} symbol={symbol} image={image} onTraded={() => load()} />}
+              {(signer) => (
+                <>
+                  {!curve.graduated && curve.sold >= CAP && <GraduatePanel signer={signer} curve={curve} onDone={() => load()} />}
+                  {(!curve.graduated || pool) && (
+                    <TradeBox signer={signer} curve={curve} accounts={accounts} symbol={symbol} image={image} onTraded={() => load()}
+                      pool={curve.graduated ? pool : null} />
+                  )}
+                </>
+              )}
             </WithMaybeSigner>
           )}
+          {curve.graduated ? <GraduatedCard pool={pool} symbol={symbol} /> : (
           <section className="surface curve-card">
             <div className="cc-head"><span className="field-label">Bonding curve</span><b className="num">{pct.toFixed(2)}%</b></div>
             <div className="cc-bar"><div style={{ width: `${Math.max(pct, 0.6)}%` }} /></div>
@@ -172,6 +211,7 @@ export default function TokenPage() {
               <div><dt>Sold</dt><dd className="num">{tokens(curve.sold)} / {tokens(CAP)}</dd></div>
             </dl>
           </section>
+          )}
         </aside>
       </div>
     </div>

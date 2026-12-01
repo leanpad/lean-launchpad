@@ -2,7 +2,7 @@
 // for a minute per token. The same rules as the app: only curves made by this program with its canonical
 // bump, only IPFS content on this app's gateway, and creators' text cleaned of disguising characters.
 import { address, isAddress } from "@solana/kit";
-import { CAP, createConnection, fetchMetadata, findCurveByMint, hasCanonicalBump, mcapSol } from "@lean-launchpad/client";
+import { CAP, createConnection, fetchMetadata, findCurveByMint, findPoolForMint, hasCanonicalBump, mcapSol, poolMcapSol } from "@lean-launchpad/client";
 import { PROGRAM_ID } from "@/lib/config";
 import { clean, ipfsOnGateway } from "@/lib/ipfs";
 
@@ -14,6 +14,7 @@ export type TokenSummary = {
   image?: string; // an https URL on this app's IPFS gateway
   mcapSol: number;
   pct: number; // of the curve's cap sold
+  graduated: boolean; // trading on Lean AMM, mcap at the pool's price
 };
 
 const TTL = 60_000;
@@ -35,15 +36,19 @@ async function load(mint: string): Promise<TokenSummary | null> {
   const curve = await findCurveByMint(rpc, PROGRAM_ID, address(mint));
   if (!curve || !(await hasCanonicalBump(PROGRAM_ID, curve))) return null;
   const [md] = await fetchMetadata(rpc, [curve.mint]);
-  const off = md?.uri ? await offChain(md.uri) : {};
+  const [off, pool] = await Promise.all([
+    md?.uri ? offChain(md.uri) : Promise.resolve({} as { image?: string; description?: string }),
+    curve.graduated ? findPoolForMint(rpc, curve.mint).catch(() => null) : Promise.resolve(null),
+  ]);
   return {
     mint,
     name: clean(md?.name ?? "").slice(0, 48) || "Unnamed token",
     symbol: clean(md?.symbol ?? "").slice(0, 16),
     description: off.description,
     image: off.image,
-    mcapSol: mcapSol(curve.realSol, curve.sold),
+    mcapSol: curve.graduated && pool ? poolMcapSol(pool.resA, pool.resB) : mcapSol(curve.realSol, curve.sold),
     pct: Math.min(100, Number((curve.sold * 10000n) / CAP) / 100),
+    graduated: curve.graduated,
   };
 }
 

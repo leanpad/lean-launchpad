@@ -15,6 +15,9 @@ export default function LaunchesPage() {
   const [shown, setShown] = useState(PAGE);
   const [sort, setSort] = useState<Sort>("new");
   const [q, setQ] = useState("");
+  // SOL behind a token: in its curve, or once graduated in its pool
+  const solIn = (r: { curve: { graduated: boolean; realSol: bigint }; pool?: { resB: bigint } | null }) =>
+    r.curve.graduated ? (r.pool?.resB ?? 0n) : r.curve.realSol;
   const list = useMemo(() => {
     if (!rows) return null;
     const needle = q.trim().toLowerCase();
@@ -22,7 +25,7 @@ export default function LaunchesPage() {
       ? rows.filter((r) => `${r.meta?.name ?? ""} ${r.meta?.symbol ?? ""} ${r.curve.mint}`.toLowerCase().includes(needle))
       : rows;
     const by = { new: (a: typeof f[0], b: typeof f[0]) => b.curve.createdAt - a.curve.createdAt,
-      mcap: (a: typeof f[0], b: typeof f[0]) => Number(b.curve.realSol - a.curve.realSol),
+      mcap: (a: typeof f[0], b: typeof f[0]) => Number(solIn(b) - solIn(a)),
       progress: (a: typeof f[0], b: typeof f[0]) => Number(b.curve.sold - a.curve.sold) };
     return [...f].sort(by[sort]);
   }, [rows, sort, q]);

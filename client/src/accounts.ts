@@ -12,6 +12,8 @@ export type Curve = {
   sold: bigint;
   createdAt: number; // unix seconds
   lamports: bigint;
+  /** Its liquidity is in a Lean AMM pool; the curve no longer trades. */
+  graduated: boolean;
 };
 
 export type TokenMetadata = { name: string; symbol: string; uri: string };
@@ -37,6 +39,7 @@ export function decodeCurve(at: Address, data: Uint8Array, lamports: bigint): Cu
     sold: readU64(data, 88),
     createdAt: Number(readU64(data, 96)),
     lamports,
+    graduated: data[9] === 1,
   };
 }
 

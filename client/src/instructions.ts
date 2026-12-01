@@ -13,23 +13,23 @@ import { ATA_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022 } from "./constants";
 const addr = getAddressEncoder();
 const enc = new TextEncoder();
 
-const ro = (a: Address) => ({ address: a, role: AccountRole.READONLY });
-const w = (a: Address) => ({ address: a, role: AccountRole.WRITABLE });
-const ws = (s: TransactionSigner) => ({ address: s.address, role: AccountRole.WRITABLE_SIGNER, signer: s });
-const rs = (s: TransactionSigner) => ({ address: s.address, role: AccountRole.READONLY_SIGNER, signer: s });
+export const ro = (a: Address) => ({ address: a, role: AccountRole.READONLY });
+export const w = (a: Address) => ({ address: a, role: AccountRole.WRITABLE });
+export const ws = (s: TransactionSigner) => ({ address: s.address, role: AccountRole.WRITABLE_SIGNER, signer: s });
+export const rs = (s: TransactionSigner) => ({ address: s.address, role: AccountRole.READONLY_SIGNER, signer: s });
 
-function u64(n: bigint): Uint8Array {
+export function u64(n: bigint): Uint8Array {
   if (n < 0n || n > 0xffff_ffff_ffff_ffffn) throw new RangeError("amount out of range"); // never wrap silently
   const b = new Uint8Array(8);
   new DataView(b.buffer).setBigUint64(0, n, true);
   return b;
 }
-function u32(n: number): Uint8Array {
+export function u32(n: number): Uint8Array {
   const b = new Uint8Array(4);
   new DataView(b.buffer).setUint32(0, n, true);
   return b;
 }
-function cat(...parts: (ArrayLike<number> & { length: number })[]): Uint8Array {
+export function cat(...parts: (ArrayLike<number> & { length: number })[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of parts) { out.set(p, o); o += p.length; }

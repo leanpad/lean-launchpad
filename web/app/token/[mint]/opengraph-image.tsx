@@ -50,6 +50,12 @@ export default async function Image({ params }: { params: Promise<{ mint: string
               <div style={{ display: "flex", fontSize: 56, fontWeight: 600, letterSpacing: -1.5 }}>{main}</div>
               {price && <div style={{ display: "flex", fontSize: 26, color: "rgba(245,245,245,0.55)", marginLeft: 16 }}>{t.mcapSol.toFixed(2)} SOL</div>}
             </div>
+            {t.graduated ? (
+              <div style={{ display: "flex", marginTop: 30 }}>
+                <div style={{ display: "flex", fontSize: 26, fontWeight: 500, color: "#bdf5dc", padding: "8px 20px", borderRadius: 999,
+                  background: "rgba(62,214,156,0.14)", border: "1px solid rgba(62,214,156,0.5)" }}>Graduated · on Lean AMM</div>
+              </div>
+            ) : (
             <div style={{ display: "flex", flexDirection: "column", marginTop: 30, width: 560 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 22, color: "rgba(245,245,245,0.55)", marginBottom: 10 }}>
                 <span>Bonding curve</span><span style={{ color: "#f5f5f5" }}>{t.pct.toFixed(1)}%</span>
@@ -58,6 +64,7 @@ export default async function Image({ params }: { params: Promise<{ mint: string
                 <div style={{ display: "flex", width: `${pct}%`, height: 12, borderRadius: 999, background: `linear-gradient(90deg, #2563ff, ${BLUE})`, boxShadow: "0 0 16px rgba(77,141,255,0.7)" }} />
               </div>
             </div>
+            )}
           </div>
         </div>
       </Frame>

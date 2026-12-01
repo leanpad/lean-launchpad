@@ -34,7 +34,7 @@ export function Hero() {
             <span key={i} className="w" style={{ "--i": i } as React.CSSProperties}>{w}{i < TITLE.split(" ").length - 1 ? " " : ""}</span>
           ))}
         </h1>
-        <p>A fixed billion tokens on a bonding curve. No admin, no fees, and every sell is paid from the curve&apos;s own SOL.</p>
+        <p>A fixed billion tokens on a bonding curve that graduates to Lean AMM. No admin, no fees, and every sell is paid from the curve&apos;s own SOL.</p>
         <div className="ctas">
           <Link href="/create" className="btn cta-main cta-aurora">Create a token <ArrowNE /></Link>
           <Link href="/launches" className="btn quiet">Explore launches <ArrowNE /></Link>

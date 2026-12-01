@@ -46,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/leanpad-logo.svg" alt="leanpad" className="logo-img" />
                 </Link>
-                <p>A bonding curve written in Lean 4, with its arithmetic proven: every sell is paid from the curve&apos;s own SOL. No fees, no admin instruction. Unaudited.</p>
+                <p>A bonding curve written in Lean 4, with its arithmetic proven: every sell is paid from the curve&apos;s own SOL. At sell-out it graduates to Lean AMM, LP burnt. No fees, no admin instruction. Unaudited.</p>
               </div>
               <nav className="foot2-col" aria-label="Product">
                 <span>Product</span>

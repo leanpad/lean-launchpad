@@ -40,7 +40,7 @@ export function LiveStrip() {
 const STEPS = [
   { n: "01", t: "Create", d: "Name, symbol, image. One transaction makes the mint, writes the metadata, locks the whole supply in the curve and drops every authority." },
   { n: "02", t: "Trade on the curve", d: "Buy with SOL, sell back for SOL. The price follows a constant-product curve with 30 SOL of virtual liquidity, so the first buyer pays a fair price." },
-  { n: "03", t: "Exit any time", d: "Every token bought can be sold back, and the curve always holds the SOL to pay for it. That is a theorem, not a promise." },
+  { n: "03", t: "Graduate to Lean AMM", d: "Every token bought can be sold back, and the curve always holds the SOL to pay for it: a theorem, not a promise. At sell-out its 85 SOL and the rest of the supply open a Lean AMM pool, with every LP token burnt." },
 ];
 export function Steps() {
   return (
@@ -100,7 +100,7 @@ export function CurveSection() {
           <h2 id="curve-title">Price rises with every buy, falls with every sell</h2>
           <p className="dim">
             A constant product on virtual reserves of 30 SOL and 1,073,000,000 tokens. 793,100,000 tokens are sold at
-            most; buying all of them raises about 85 SOL. The other 206,900,000 stay locked in the curve.
+            most; buying all of them raises about 85 SOL. Then the curve graduates: that SOL and the other 206,900,000 tokens open a 0%-fee Lean AMM pool at the curve's last price, and every LP token is burnt.
           </p>
           <dl className="readout" aria-live="polite">
             <div><dt>Sold</dt><dd className="num">{(s / 1e6).toFixed(1)}M · {((s / CAP) * 100).toFixed(1)}%</dd></div>
@@ -126,7 +126,7 @@ export function CurveSection() {
             <line x1={x(s)} x2={x(s)} y1={PAD} y2={H - PAD} className="cv-cursor" />
             <rect x={x(s) - 3} y={y(mcap(s)) - 3} width="6" height="6" className="cv-dot" />
           </svg>
-          <div className="curve-axis"><span>Launch · 28 SOL mcap</span><span>Sell-out · 85 SOL raised</span></div>
+          <div className="curve-axis"><span>Launch · 28 SOL mcap</span><span>85 SOL raised → Lean AMM</span></div>
         </Reveal>
       </div>
     </section>
@@ -172,7 +172,7 @@ export function Guarantees() {
   const items = [
     { k: "1,000,000,000", t: "Fixed supply", d: "Minted once into the curve. The mint has no authority left." },
     { k: "0", t: "Mint or freeze", d: "Nobody, the creator included, can mint more or freeze anyone's tokens." },
-    { k: "0%", t: "Fees", d: "Only the network's. The curve has no fee and no withdrawal." },
+    { k: "0%", t: "Fees", d: "Only the network's. No fee on the curve, none on the pool it graduates to, and no withdrawal." },
     { k: "Live", t: "Program status", d: "Read from the chain right now:", live: true },
   ];
   return (
