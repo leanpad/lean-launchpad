@@ -209,4 +209,51 @@ theorem sell_keeps_inv (R S t minOut : UInt64) (s s' : SvmState) (out : UInt64)
   rw [ho]
   exact Launchpad.Math.sell_keeps_inv R.toNat S.toNat t.toNat hinv ht
 
+/-! ## Graduation -/
+
+/-- A graduation that succeeds happens only at sell-out, every token the curve sells sold, and moves
+all of the curve's real SOL (`Math.sold_out_sol`: at least 85.005 SOL) to the pool. -/
+theorem gradStep_ok (R S t : UInt64) (s s' : SvmState) (sol : UInt64)
+    (h : gradStep R S t s = .ok sol s') :
+    S.toNat = Launchpad.Math.CAP ∧ sol = R ∧ 0 < R.toNat ∧ 0 < t.toNat := by
+  unfold gradStep at h
+  obtain ⟨_, s1, h1, k1⟩ := bind_ok h
+  obtain ⟨hpre, rfl⟩ := require_ok h1
+  obtain ⟨rfl, rfl⟩ := pure_ok k1
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hpre
+  obtain ⟨⟨hS, hR⟩, ht⟩ := hpre
+  refine ⟨by rw [hS, kCap_eq], rfl, ?_, ?_⟩
+  · have := lt_toNat hR; simpa using this
+  · have := lt_toNat ht; simpa using this
+
+/-- After a graduation (`sold = CAP`), the curve sells no more tokens: a buy is refused, whatever it
+offers. -/
+theorem no_buy_after_grad (R maxIn minOut : UInt64) (s s' : SvmState) (r : UInt64 × UInt64) :
+    buyStep R kCap maxIn minOut s ≠ .ok r s' := by
+  intro h
+  unfold buyStep at h
+  obtain ⟨_, s1, h1, _⟩ := bind_ok h
+  obtain ⟨hpre, _⟩ := require_ok h1
+  simp at hpre
+
+/-- After a graduation (`realSol = 0`), the curve buys nothing back: a sell is refused, whatever it
+asks, since it could only be paid from SOL the curve no longer has. -/
+theorem no_sell_after_grad (S t minOut : UInt64) (s s' : SvmState) (out : UInt64) :
+    sellStep 0 S t minOut s ≠ .ok out s' := by
+  intro h
+  unfold sellStep at h
+  obtain ⟨_, s1, h1, k1⟩ := bind_ok h
+  obtain ⟨_, rfl⟩ := require_ok h1
+  obtain ⟨_, s2, _, k2⟩ := bind_ok k1
+  obtain ⟨_, s3, _, k3⟩ := bind_ok k2
+  obtain ⟨o, s4, _, k4⟩ := bind_ok k3
+  obtain ⟨_, s5, h5, _⟩ := bind_ok k4
+  obtain ⟨hchk, _⟩ := require_ok h5
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
+  obtain ⟨⟨hpos, _⟩, hR⟩ := hchk
+  have h1 := lt_toNat hpos
+  have h2 := le_toNat hR
+  simp at h1 h2
+  omega
+
 end Launchpad.Verify

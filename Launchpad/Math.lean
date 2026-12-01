@@ -183,4 +183,12 @@ theorem sell_keeps_inv (R S t : Nat) (h : Inv R S) (ht : t ≤ S) : Inv (R - sel
   rw [e1, e2]
   exact Nat.le_trans hk hp
 
+/-- At sell-out the curve holds at least what the whole curve costs, about 85.005 SOL: a graduation,
+which moves all of it into the pool, always opens the pool with at least that. -/
+theorem sold_out_sol (R : Nat) (h : Inv R CAP) : 85005359057 ≤ R := by
+  unfold Inv V0 T0 CAP at h
+  obtain ⟨_, h2⟩ := h
+  rw [show (1073000000000000 : Nat) - 793100000000000 = 279900000000000 from rfl] at h2
+  omega
+
 end Launchpad.Math

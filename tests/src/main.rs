@@ -4,6 +4,7 @@
 //! amount is compared with the formulas of `Launchpad.Math` worked out here, every attack the program
 //! must refuse is tried, and a random run checks after every step that the vault and the curve's
 //! lamports match what the curve counts, and at the end that everyone can sell everything back.
+//! Graduation runs against Lean AMM's mainnet binary (`tests/fixtures/lean_amm.so`) at its address.
 //!
 //!     cargo run --release --manifest-path tests/Cargo.toml
 
@@ -104,6 +105,16 @@ impl Chain {
         let payer = Keypair::new();
         let program = Address::new_unique();
         svm.add_program(program, &so).expect("the program does not load");
+        // Lean AMM as it runs on mainnet (`solana program dump AMXwyCL9…9n8E`), at its address
+        let amm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/lean_amm.so")).expect("tests/fixtures/lean_amm.so is missing");
+        svm.add_program(AMM, &amm).expect("Lean AMM does not load");
+        if svm.get_account(&NATIVE_MINT).map_or(true, |a| a.data.is_empty()) {
+            let mut d = vec![0u8; 82];
+            d[44] = 9;
+            d[45] = 1;
+            let lamports = svm.minimum_balance_for_rent_exemption(82);
+            svm.set_account(NATIVE_MINT, solana_account::Account { lamports, data: d, owner: TOKEN, executable: false, rent_epoch: 0 }).unwrap();
+        }
         svm.airdrop(&payer.pubkey(), 10_000 * SOL).unwrap();
         Chain { svm, payer, program }
     }
@@ -124,7 +135,10 @@ impl Chain {
         let tx = Transaction::new(&all, msg, self.svm.latest_blockhash());
         match self.svm.send_transaction(tx) {
             Ok(m) => Ok(m.compute_units_consumed),
-            Err(e) => Err(format!("{:?} {:?}", e.err, e.meta.logs.last())),
+            Err(e) => {
+                if std::env::var("LOGS").is_ok() { eprintln!("{}", e.meta.logs.join("\n")); }
+                Err(format!("{:?} {:?}", e.err, e.meta.logs.last()))
+            }
         }
     }
 
@@ -587,7 +601,7 @@ fn test_wrong_accounts(rep: &mut Report) {
     ix.accounts.pop();
     rep.refused("buy: an account missing", c.send_as(&k, &[ix], &[]));
     let mut ix = sell_ix(&c, &l, &me, &a.ata, 1, 0);
-    ix.data = vec![3u8];
+    ix.data = vec![4u8];
     rep.refused("an unknown instruction", c.send_as(&k, &[ix], &[]));
     let mut ix = sell_ix(&c, &l, &me, &a.ata, 1, 0);
     ix.data.truncate(9);
@@ -642,6 +656,254 @@ fn test_random(rep: &mut Report) {
     rep.ok(&format!("random run: {buys} buys, {sells} sells by 4 traders, the curve checked after each; all sold back and paid (left: {} lamports of rounding)", l.curve_state(&c).0));
 }
 
+// ---------------------------------------------------------------- graduation into Lean AMM
+
+const AMM: Address = address!("AMXwyCL9aEBrbEWdMEi1ro89VCwPhNrQPdeRkGCf9n8E");
+const NATIVE_MINT: Address = address!("So11111111111111111111111111111111111111112");
+
+fn ata_of(owner: &Address, mint: &Address, prog: &Address) -> Address {
+    Address::find_program_address(&[owner.as_ref(), prog.as_ref(), mint.as_ref()], &ATA).0
+}
+fn create_ata_with(payer: &Address, owner: &Address, mint: &Address, prog: Address) -> Instruction {
+    Instruction {
+        program_id: ATA,
+        accounts: vec![
+            AccountMeta::new(*payer, true),
+            AccountMeta::new(ata_of(owner, mint, &prog), false),
+            AccountMeta::new_readonly(*owner, false),
+            AccountMeta::new_readonly(*mint, false),
+            AccountMeta::new_readonly(SYSTEM, false),
+            AccountMeta::new_readonly(prog, false),
+        ],
+        data: vec![1],
+    }
+}
+/// SPL Token `InitializeMint2`, no freeze authority.
+fn init_mint2(mint: &Address, authority: &Address, decimals: u8) -> Instruction {
+    let mut data = vec![20u8, decimals];
+    data.extend_from_slice(authority.as_ref());
+    data.push(0);
+    Instruction { program_id: TOKEN, accounts: vec![AccountMeta::new(*mint, false)], data }
+}
+/// `TransferChecked` of the launch's token (Token-2022).
+fn transfer_tokens(l: &Launch, from: &Address, to: &Address, owner: &Address, amount: u64) -> Instruction {
+    let mut data = vec![12u8];
+    data.extend_from_slice(&amount.to_le_bytes());
+    data.push(DECIMALS);
+    Instruction {
+        program_id: TOKEN_2022,
+        accounts: vec![
+            AccountMeta::new(*from, false),
+            AccountMeta::new_readonly(l.mint, false),
+            AccountMeta::new(*to, false),
+            AccountMeta::new_readonly(*owner, true),
+        ],
+        data,
+    }
+}
+
+/// The accounts a graduation needs, made as the web app makes them: the pool (a new keypair, owned by
+/// Lean AMM), the LP mint (minted by the pool's authority), the pool's two vaults, and the curve
+/// authority's wrapped-SOL and LP accounts.
+struct Grad {
+    pool: Keypair,
+    pool_auth: Address,
+    pool_bump: u8,
+    lp_mint: Address,
+    vault_a: Address,
+    vault_b: Address,
+    wsol: Address,
+    lp: Address,
+}
+
+fn grad_prep(c: &mut Chain, l: &Launch) -> Grad {
+    let pool = Keypair::new();
+    let lp = Keypair::new();
+    let (pool_auth, pool_bump) = Address::find_program_address(&[b"auth".as_ref(), pool.pubkey().as_ref()], &AMM);
+    let p = c.payer.pubkey();
+    let ixs = vec![
+        create_account(&p, &pool.pubkey(), c.rent(256), 256, &AMM),
+        create_account(&p, &lp.pubkey(), c.rent(82), 82, &TOKEN),
+        init_mint2(&lp.pubkey(), &pool_auth, 6),
+        create_ata_with(&p, &pool_auth, &l.mint, TOKEN_2022),
+        create_ata_with(&p, &pool_auth, &NATIVE_MINT, TOKEN),
+    ];
+    c.send(&ixs, &[&pool, &lp]).expect("the pool's accounts are not made");
+    let ixs = vec![
+        create_ata_with(&p, &l.auth, &NATIVE_MINT, TOKEN),
+        create_ata_with(&p, &l.auth, &lp.pubkey(), TOKEN),
+    ];
+    c.send(&ixs, &[]).expect("the curve's wrapped-SOL and LP accounts are not made");
+    Grad {
+        vault_a: ata_of(&pool_auth, &l.mint, &TOKEN_2022),
+        vault_b: ata_of(&pool_auth, &NATIVE_MINT, &TOKEN),
+        wsol: ata_of(&l.auth, &NATIVE_MINT, &TOKEN),
+        lp: ata_of(&l.auth, &lp.pubkey(), &TOKEN),
+        lp_mint: lp.pubkey(),
+        pool,
+        pool_auth,
+        pool_bump,
+    }
+}
+
+fn graduate_ix(c: &Chain, l: &Launch, g: &Grad) -> Instruction {
+    Instruction {
+        program_id: c.program,
+        accounts: vec![
+            AccountMeta::new(g.pool.pubkey(), true),
+            AccountMeta::new(g.pool_auth, false),
+            AccountMeta::new(l.curve, false),
+            AccountMeta::new(l.auth, false),
+            AccountMeta::new_readonly(l.mint, false),
+            AccountMeta::new_readonly(NATIVE_MINT, false),
+            AccountMeta::new(g.vault_a, false),
+            AccountMeta::new(g.vault_b, false),
+            AccountMeta::new(g.lp_mint, false),
+            AccountMeta::new(l.vault, false),
+            AccountMeta::new(g.wsol, false),
+            AccountMeta::new(g.lp, false),
+            AccountMeta::new_readonly(SYSTEM, false),
+            AccountMeta::new_readonly(TOKEN, false),
+            AccountMeta::new_readonly(TOKEN_2022, false),
+            AccountMeta::new_readonly(AMM, false),
+        ],
+        data: vec![3, g.pool_bump],
+    }
+}
+
+fn graduate(c: &mut Chain, l: &Launch, g: &Grad) -> Result<u64, String> {
+    let ix = graduate_ix(c, l, g);
+    let pool = g.pool.insecure_clone();
+    c.send(&[ix], &[&pool])
+}
+
+/// One buyer takes every token the curve still sells.
+fn sell_out(c: &mut Chain, l: &Launch) -> Trader {
+    let t = trader(c, l, 200 * SOL);
+    let (r, s) = l.curve_state(c);
+    let (_, out) = buy_math(r, s, 100 * SOL);
+    assert_eq!(out, CAP - s);
+    buy(c, l, &t, 100 * SOL, out).expect("the last buy is refused");
+    assert_eq!(l.curve_state(c).1, CAP);
+    t
+}
+
+/// Lean AMM `Swap` of the launch's token for wrapped SOL.
+fn amm_sell_ix(l: &Launch, g: &Grad, user: &Address, from: &Address, to: &Address, amount: u64, min_out: u64) -> Instruction {
+    let mut data = vec![2u8, 0];
+    data.extend_from_slice(&amount.to_le_bytes());
+    data.extend_from_slice(&min_out.to_le_bytes());
+    Instruction {
+        program_id: AMM,
+        accounts: vec![
+            AccountMeta::new_readonly(*user, true),
+            AccountMeta::new(g.pool.pubkey(), false),
+            AccountMeta::new_readonly(g.pool_auth, false),
+            AccountMeta::new_readonly(l.mint, false),
+            AccountMeta::new_readonly(NATIVE_MINT, false),
+            AccountMeta::new(g.vault_a, false),
+            AccountMeta::new(g.vault_b, false),
+            AccountMeta::new(*from, false),
+            AccountMeta::new(*to, false),
+            AccountMeta::new_readonly(TOKEN_2022, false),
+            AccountMeta::new_readonly(TOKEN, false),
+        ],
+        data,
+    }
+}
+
+fn test_graduation(rep: &mut Report) {
+    let mut c = Chain::new();
+    let l = launch(&mut c);
+    let a = trader(&mut c, &l, 50 * SOL);
+    buy(&mut c, &l, &a, 10 * SOL, 1).unwrap();
+    let g = grad_prep(&mut c, &l);
+    rep.refused("graduate before every token is sold", graduate(&mut c, &l, &g));
+
+    let b = sell_out(&mut c, &l);
+    check_curve(&c, &l);
+    let (r, s) = l.curve_state(&c);
+    assert!(r >= 85_005_359_057, "less SOL at sell-out than Math.sold_out_sol allows");
+
+    // what graduation must refuse
+    let k = c.payer.insecure_clone();
+    let mallory = Keypair::new();
+    c.svm.airdrop(&mallory.pubkey(), SOL).unwrap();
+    c.send(&[create_ata_with(&k.pubkey(), &mallory.pubkey(), &NATIVE_MINT, TOKEN),
+             create_ata_with(&k.pubkey(), &mallory.pubkey(), &g.lp_mint, TOKEN)], &[]).unwrap();
+    let pool = g.pool.insecure_clone();
+    let mut ix = graduate_ix(&c, &l, &g);
+    ix.accounts[10].pubkey = ata_of(&mallory.pubkey(), &NATIVE_MINT, &TOKEN);
+    rep.refused("the SOL into someone else's wrapped-SOL account", c.send(&[ix], &[&pool]));
+    let mut ix = graduate_ix(&c, &l, &g);
+    ix.accounts[11].pubkey = ata_of(&mallory.pubkey(), &g.lp_mint, &TOKEN);
+    rep.refused("the LP tokens to someone else's account", c.send(&[ix], &[&pool]));
+    let mut ix = graduate_ix(&c, &l, &g);
+    ix.accounts[15].pubkey = c.program;
+    rep.refused("a program that is not Lean AMM", c.send(&[ix], &[&pool]));
+    let fake = Keypair::new();
+    c.send(&[create_account(&k.pubkey(), &fake.pubkey(), c.rent(82), 82, &TOKEN), init_mint2(&fake.pubkey(), &k.pubkey(), 9)], &[&fake]).unwrap();
+    let mut ix = graduate_ix(&c, &l, &g);
+    ix.accounts[5].pubkey = fake.pubkey();
+    rep.refused("a mint that is not wrapped SOL", c.send(&[ix], &[&pool]));
+    let other = launch(&mut c);
+    let mut ix = graduate_ix(&c, &l, &g);
+    ix.accounts[9].pubkey = other.vault;
+    rep.refused("another curve's vault", c.send(&[ix], &[&pool]));
+    let mut ix = graduate_ix(&c, &l, &g);
+    ix.accounts[0].is_signer = false;
+    rep.refused("a pool that does not sign", c.send(&[ix], &[]));
+    check_curve(&c, &l);
+
+    // someone sends tokens to the vault first: it must not block graduation (they go into the pool)
+    let gift = 1_234_567u64;
+    c.send_as(&a.key.insecure_clone(), &[transfer_tokens(&l, &a.ata, &l.vault, &a.key.pubkey(), gift)], &[]).unwrap();
+    let tokens = c.balance(&l.vault);
+    assert_eq!(tokens, TOTAL - CAP + gift);
+
+    let cu = graduate(&mut c, &l, &g).expect("an honest graduation is refused");
+    let d = c.data(&l.curve);
+    assert_eq!(d[9], 1, "the curve is not marked graduated");
+    assert_eq!(l.curve_state(&c), (0, s), "realSol is not 0 or sold changed");
+    assert_eq!(c.lamports(&l.curve), c.rent(CURVE_SIZE), "the curve kept SOL besides its rent");
+    assert_eq!(c.balance(&l.vault), 0, "tokens were left in the vault");
+    assert_eq!(c.balance(&g.vault_a), tokens, "the pool did not get every token");
+    assert_eq!(c.balance(&g.vault_b), r, "the pool did not get all the SOL");
+    let pd = c.data(&g.pool.pubkey());
+    assert_eq!(&pd[0..8], b"LEANAMM1");
+    assert_eq!(u16::from_le_bytes([pd[12], pd[13]]), 0, "the pool has a fee");
+    assert_eq!(&pd[16..48], l.mint.as_ref());
+    assert_eq!(&pd[48..80], NATIVE_MINT.as_ref());
+    assert_eq!(c.u64_at(&g.pool.pubkey(), 208), tokens);
+    assert_eq!(c.u64_at(&g.pool.pubkey(), 216), r);
+    assert_eq!(c.balance(&g.lp), 0, "LP tokens were left");
+    assert_eq!(c.u64_at(&g.lp_mint, 36), 0, "LP tokens exist: someone could take the liquidity out");
+    // the pool opens at the curve's last price
+    let curve_px = (V0 + r) as f64 / (T0 - s) as f64;
+    let pool_px = r as f64 / tokens as f64;
+    assert!(((pool_px - curve_px) / curve_px).abs() < 1e-4, "the pool's price is not the curve's last price");
+    rep.ok(&format!("graduation: {:.4} SOL and {:.1}M tokens into a 0%-fee Lean AMM pool, every LP token burnt, the curve closed ({cu} CU)",
+                    r as f64 / SOL as f64, tokens as f64 / 1e12));
+    rep.ok(&format!("the pool opens at the curve's last price ({:.4e} vs {:.4e} SOL per token unit)", pool_px, curve_px));
+    rep.ok("tokens sent to the vault before graduating go into the pool and do not block it");
+
+    rep.refused("a second graduation", { let g2 = grad_prep(&mut c, &l); graduate(&mut c, &l, &g2) });
+    rep.refused("a buy after graduation", buy(&mut c, &l, &a, SOL, 1));
+    let held = c.balance(&b.ata);
+    rep.refused("a sell back to the curve after graduation", sell(&mut c, &l, &b, held / 2, 0));
+
+    // the token trades on Lean AMM: the last buyer sells some there
+    let bk = b.key.insecure_clone();
+    c.send(&[create_ata_with(&k.pubkey(), &bk.pubkey(), &NATIVE_MINT, TOKEN)], &[]).unwrap();
+    let to = ata_of(&bk.pubkey(), &NATIVE_MINT, &TOKEN);
+    let amt = held / 10;
+    let want = mul_div(amt, r, tokens + amt);
+    c.send_as(&bk, &[amm_sell_ix(&l, &g, &bk.pubkey(), &b.ata, &to, amt, want)], &[]).expect("a swap on the graduated pool is refused");
+    assert_eq!(c.balance(&to), want, "the swap did not pay the pool's formula");
+    rep.ok(&format!("the graduated token trades on Lean AMM: {:.1}M tokens sold for {:.4} SOL, as x·y = k says",
+                    amt as f64 / 1e12, want as f64 / SOL as f64));
+}
+
 fn main() {
     let mut rep = Report { passed: 0 };
     println!("launch");
@@ -656,5 +918,7 @@ fn main() {
     test_wrong_accounts(&mut rep);
     println!("random");
     test_random(&mut rep);
+    println!("graduation");
+    test_graduation(&mut rep);
     println!("\nall {} checks passed", rep.passed);
 }
